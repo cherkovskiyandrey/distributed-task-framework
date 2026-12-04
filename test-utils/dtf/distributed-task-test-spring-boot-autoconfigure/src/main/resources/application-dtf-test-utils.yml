@@ -15,16 +15,19 @@ distributed-task:
       watchdog-fixed-delay-ms: 100
       max-parallel-tasks-in-cluster-default: 10
       batch-size: 10
+      node-cpu-loading-limit: 1.7976931348623157E308
       polling-delay:
         0: 10
-        1: 10
+        100: 10
+        1000: 10
       new-batch-size: 100
       deleted-batch-size: 100
     worker-manager:
       max-parallel-tasks-in-node: 10
       manage-delay:
         0: 10
-        1: 10
+        100: 10
+        1000: 10
 
 #  task-properties-group:
 #    default-properties:

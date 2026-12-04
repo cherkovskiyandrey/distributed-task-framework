@@ -28,6 +28,7 @@ import com.distributed_task_framework.persistence.repository.TestBusinessObjectR
 import com.distributed_task_framework.service.TaskSerializer;
 import com.distributed_task_framework.service.internal.ClusterProvider;
 import com.distributed_task_framework.service.internal.InternalTaskCommandService;
+import com.distributed_task_framework.service.internal.PartitionTracker;
 import com.distributed_task_framework.service.internal.TaskRegistryService;
 import com.distributed_task_framework.service.internal.WorkerContextManager;
 import com.distributed_task_framework.settings.CommonSettings;
@@ -73,6 +74,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.function.Predicate;
@@ -138,6 +140,8 @@ public abstract class BaseSpringIntegrationTest {
     IdVersionMapper idVersionMapper;
     @Autowired
     PartitionMapper partitionMapper;
+    @Autowired
+    PartitionTracker partitionTracker;
     @SpyBean
     WorkerContextManager workerContextManager;
     @Autowired
@@ -374,6 +378,24 @@ public abstract class BaseSpringIntegrationTest {
                 "has to be deleted"
             )
         );
+    }
+
+    protected void varifyNotExistsPartitionByTask(Collection<TaskEntity> taskEntities) {
+        var partitionFromTasks = taskEntities.stream()
+            .map(taskMapper::mapToPartition)
+            .collect(Collectors.toSet());
+
+        assertThat(
+            partitionTracker.getAll().stream()
+                .noneMatch(partitionFromTasks::contains)
+        ).isTrue();
+    }
+
+    protected void verifyTasksAreHardDeleted(Collection<TaskEntity> taskEntities) {
+        assertThat(
+            taskEntities.stream()
+                .noneMatch(taskEntity -> taskRepository.findById(taskEntity.getId()).isPresent())
+        ).isTrue();
     }
 
     @TestConfiguration

@@ -6,9 +6,7 @@ import com.distributed_task_framework.exception.UnknownTaskException;
 import com.distributed_task_framework.model.AffinityGroupAndAffinity;
 import com.distributed_task_framework.model.AffinityGroupStat;
 import com.distributed_task_framework.model.AffinityGroupWrapper;
-import com.distributed_task_framework.persistence.entity.IdVersionEntity;
 import com.distributed_task_framework.persistence.entity.IdVersionWithAffinityEntity;
-import com.distributed_task_framework.persistence.entity.IdVersionWithVirtualQueue;
 import com.distributed_task_framework.persistence.entity.ShortTaskEntity;
 import com.distributed_task_framework.persistence.entity.TaskEntity;
 import com.distributed_task_framework.persistence.entity.VirtualQueue;
@@ -38,7 +36,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-import static com.distributed_task_framework.persistence.entity.IdVersionWithVirtualQueue.ID_VERSION_WITH_VIRTUAL_QUEUE_ROW_MAPPER;
+import static com.distributed_task_framework.persistence.entity.IdVersionWithAffinityEntity.ID_VERSION_WITH_AFFINITY_ROW_MAPPER;
+import static com.distributed_task_framework.persistence.entity.ShortTaskEntity.SHORT_TASK_ROW_MAPPER;
 import static java.lang.String.format;
 
 @Slf4j
@@ -252,6 +251,8 @@ public class VirtualQueueManagerPlannerRepositoryImpl implements VirtualQueueMan
         SELECT 
             np.id AS id, 
             np.version AS version,
+            np.affinity_group AS affinity_group,
+            np.affinity AS affinity,
             CASE
                 WHEN np.affinity IS NOT NULL
                     AND np.workflow_id <> np.min_workflow_id
@@ -271,7 +272,7 @@ public class VirtualQueueManagerPlannerRepositoryImpl implements VirtualQueueMan
 
     //SUPPOSED USED INDEXES: _____dtf_tasks_parked_ag_a_wcdu_wid_idx, _____dtf_tasks_ag_a_vq_wid_idx, _____dtf_tasks_vq_ag_wcdu_idx, _____dtf_tasks_wid_idx
     @Override
-    public List<IdVersionWithVirtualQueue> getTasksFromNew(Set<AffinityGroupStat> affinityGroupStats) {
+    public List<ShortTaskEntity> getTasksFromNew(Set<AffinityGroupStat> affinityGroupStats) {
         if (affinityGroupStats.isEmpty()) {
             return List.of();
         }
@@ -298,7 +299,7 @@ public class VirtualQueueManagerPlannerRepositoryImpl implements VirtualQueueMan
                     "nullNumber", nullNumber, Types.BIGINT,
                     "hasNullGroup", nullNumber > 0, Types.BOOLEAN
                 ),
-                ID_VERSION_WITH_VIRTUAL_QUEUE_ROW_MAPPER
+                SHORT_TASK_ROW_MAPPER
             )
         );
     }
@@ -307,43 +308,60 @@ public class VirtualQueueManagerPlannerRepositoryImpl implements VirtualQueueMan
     //language=postgresql
     private static final String MOVE_NEW_TO_READY_AND_PARKED = """
         WITH to_update AS (
-            SELECT id, version, target_virtual_queue
-            FROM unnest(:id::uuid[], :version::int[], :virtualQueue::_____dtf_virtual_queue_type[]) AS t(id, version, target_virtual_queue)
+            SELECT id, affinity_group, affinity, target_virtual_queue
+            FROM unnest(:id::uuid[], :affinityGroup::text[], :affinity::text[], :virtualQueue::_____dtf_virtual_queue_type[]) 
+                AS t(id, affinity_group, affinity, target_virtual_queue)
         ),
         locked AS (
-            SELECT d.id, d.version, c.target_virtual_queue
+            SELECT c.id, c.affinity_group, c.affinity, c.target_virtual_queue
             FROM to_update c
-            JOIN _____dtf_tasks d ON d.id = c.id AND d.version = c.version
+            JOIN _____dtf_tasks d ON d.id = c.id AND d.virtual_queue = 'NEW'::_____dtf_virtual_queue_type
             ORDER BY d.id
+            -- fix for https://github.com/cherkovskiyandrey/distributed-task-framework/issues/91
             FOR NO KEY UPDATE OF d SKIP LOCKED
+        ),
+        -- protection from case: https://github.com/cherkovskiyandrey/distributed-task-framework/issues/90
+        -- NEW:(T1(afg1+af1, v1), T2(afg1+af1, v1)) ===TASKS_FROM_NEW_SELECT===> (T1(afg1+af1)->READY, T2(afg1+af1)->PARKED)
+        -- ===CANCEL/JOIN_PLANNER===> NEW:(T1(afg1+af1, v2), T2(afg1+af1, v1))
+        -- ===MOVE_NEW_TO_READY_AND_PARKED===> detect T1 and T2 and skip in current tick    
+        broken_pairs AS (
+            SELECT DISTINCT c.affinity_group, c.affinity
+            FROM to_update c
+            WHERE c.target_virtual_queue = 'READY'::_____dtf_virtual_queue_type
+              AND c.affinity IS NOT NULL
+              AND c.id NOT IN (SELECT id FROM locked)
         )
         UPDATE _____dtf_tasks d
-        SET
-            virtual_queue = l.target_virtual_queue,
-            version = l.version
+        SET virtual_queue = l.target_virtual_queue,
+            version       = d.version + 1
         FROM locked l
-        WHERE d.id = l.id AND d.version = l.version
-        RETURNING d.id, d.affinity_group, d.affinity, d.task_name, d.virtual_queue
+        WHERE d.id = l.id
+          AND (l.affinity IS NULL OR NOT EXISTS (
+                SELECT 1 FROM broken_pairs b
+                WHERE b.affinity_group = l.affinity_group AND b.affinity = l.affinity))
+        RETURNING d.id, d.affinity_group, d.affinity, d.task_name, d.virtual_queue;
         """;
 
     //SUPPOSED USED INDEXES: _____dtf_tasks_ag_a_vq_idx, _____dtf_tasks_pkey, _____dtf_tasks_vq_ag_wcdu_idx
     @Override
-    public List<ShortTaskEntity> moveNewToReadyAndParked(List<IdVersionWithVirtualQueue> idVersionWithVirtualQueues) {
-        if (idVersionWithVirtualQueues.isEmpty()) {
+    public List<ShortTaskEntity> moveNewToReadyAndParked(List<ShortTaskEntity> shortTaskEntities) {
+        if (shortTaskEntities.isEmpty()) {
             return Collections.emptyList();
         }
-        var ids = idVersionWithVirtualQueues.stream().map(IdVersionWithVirtualQueue::getId).toList();
-        var versions = idVersionWithVirtualQueues.stream().map(IdVersionWithVirtualQueue::getVersion).toList();
-        var virtualQueues = idVersionWithVirtualQueues.stream().map(IdVersionWithVirtualQueue::getVirtualQueue).toList();
+        var ids = shortTaskEntities.stream().map(ShortTaskEntity::getId).toList();
+        var affinityGroups = shortTaskEntities.stream().map(ShortTaskEntity::getAffinityGroup).toList();
+        var affinities = shortTaskEntities.stream().map(ShortTaskEntity::getAffinity).toList();
+        var virtualQueues = shortTaskEntities.stream().map(ShortTaskEntity::getVirtualQueue).toList();
 
         return Lists.newArrayList(namedParameterJdbcTemplate.query(
                 MOVE_NEW_TO_READY_AND_PARKED,
                 SqlParameters.of(
-                    IdVersionWithVirtualQueue.Fields.id, JdbcTools.UUIDsToStringArray(ids), Types.ARRAY,
-                    IdVersionWithVirtualQueue.Fields.version, JdbcTools.toLongArray(versions), Types.ARRAY,
-                    IdVersionWithVirtualQueue.Fields.virtualQueue, JdbcTools.toEnumArray(virtualQueues), Types.ARRAY
+                    ShortTaskEntity.Fields.id, JdbcTools.UUIDsToStringArray(ids), Types.ARRAY,
+                    ShortTaskEntity.Fields.affinityGroup, JdbcTools.toArray(affinityGroups), Types.ARRAY,
+                    ShortTaskEntity.Fields.affinity, JdbcTools.toArray(affinities), Types.ARRAY,
+                    ShortTaskEntity.Fields.virtualQueue, JdbcTools.toEnumArray(virtualQueues), Types.ARRAY
                 ),
-                ShortTaskEntity.SHORT_TASK_ROW_MAPPER
+                SHORT_TASK_ROW_MAPPER
             )
         );
     }
@@ -380,7 +398,11 @@ public class VirtualQueueManagerPlannerRepositoryImpl implements VirtualQueueMan
                 LIMIT 1 
             ) t
         )
-        SELECT t.id, t.version
+        SELECT 
+            t.id, 
+            t.version,
+            t.affinity_group, 
+            t.affinity
         FROM free_afg_af_wid f
         CROSS JOIN LATERAL (
             SELECT id, version, affinity_group, affinity
@@ -404,16 +426,16 @@ public class VirtualQueueManagerPlannerRepositoryImpl implements VirtualQueueMan
 
     //SUPPOSED USED INDEXES: _____dtf_tasks_parked_ag_a_wcdu_wid_idx, _____dtf_tasks_ag_a_vq_wid_idx
     @Override
-    public List<IdVersionEntity> readyToMoveFromParkedToReady(Collection<AffinityGroupAndAffinity> affinityGroupAndAffinities) {
+    public Set<IdVersionWithAffinityEntity> readyToMoveFromParkedToReady(Collection<AffinityGroupAndAffinity> affinityGroupAndAffinities) {
         var affinityGroups = affinityGroupAndAffinities.stream().map(AffinityGroupAndAffinity::affinityGroup).toList();
         var affinities = affinityGroupAndAffinities.stream().map(AffinityGroupAndAffinity::affinity).toList();
-        return Lists.newArrayList(namedParameterJdbcTemplate.query(
+        return Sets.newHashSet(namedParameterJdbcTemplate.query(
                 READY_TO_MOVE_FROM_PARKED_TO_READY,
                 SqlParameters.of(
                     AffinityGroupAndAffinity.Fields.affinityGroup, JdbcTools.toArray(affinityGroups), Types.ARRAY,
                     AffinityGroupAndAffinity.Fields.affinity, JdbcTools.toArray(affinities), Types.ARRAY
                 ),
-                IdVersionEntity.ID_VERSION_ROW_MAPPER
+                ID_VERSION_WITH_AFFINITY_ROW_MAPPER
             )
         );
     }
@@ -421,37 +443,52 @@ public class VirtualQueueManagerPlannerRepositoryImpl implements VirtualQueueMan
 
     private static final String MOVE_PARKED_TO_READY = """
         WITH to_update AS (
-            SELECT id, version
-            FROM _____dtf_tasks
-            WHERE 
-                id = ANY(:id::uuid[])
-                AND virtual_queue = 'PARKED'::_____dtf_virtual_queue_type
-            ORDER BY id
-            FOR UPDATE
+            SELECT id, affinity_group, affinity
+            FROM unnest(:id::uuid[], :affinityGroup::text[], :affinity::text[]) AS t(id, affinity_group, affinity)
+        ),
+        locked AS (
+            SELECT d.id, c.affinity_group, c.affinity
+            FROM to_update c
+            JOIN _____dtf_tasks d ON d.id = c.id AND d.virtual_queue = 'PARKED'::_____dtf_virtual_queue_type
+            ORDER BY d.id
+            -- fix for https://github.com/cherkovskiyandrey/distributed-task-framework/issues/91
+            FOR NO KEY UPDATE OF d SKIP LOCKED
+        ),
+        broken_pairs AS (
+            SELECT DISTINCT c.affinity_group, c.affinity
+            FROM to_update c
+            WHERE c.id NOT IN (SELECT id FROM locked)
         )
         UPDATE _____dtf_tasks dt
-        SET
-            virtual_queue = 'READY'::_____dtf_virtual_queue_type,
-            version = dt.version + 1
-        FROM to_update u
-        WHERE dt.id = u.id AND dt.version = u.version
-        RETURNING
+        SET virtual_queue = 'READY'::_____dtf_virtual_queue_type,
+            version       = dt.version + 1
+        FROM locked l
+        WHERE dt.id = l.id
+          AND NOT EXISTS (SELECT 1 FROM broken_pairs b
+                          WHERE b.affinity_group = l.affinity_group AND b.affinity = l.affinity)
+        RETURNING 
             dt.id,
             dt.task_name,
             dt.version,
             dt.virtual_queue,
             dt.affinity_group,
-            dt.affinity
+            dt.affinity        
         """;
 
     //SUPPOSED USED INDEXES: _____dtf_tasks_pkey
     @Override
-    public List<ShortTaskEntity> moveParkedToReady(Collection<IdVersionEntity> idVersionEntities) {
-        List<UUID> ids = idVersionEntities.stream().map(IdVersionEntity::getId).toList();
+    public List<ShortTaskEntity> moveParkedToReady(Collection<IdVersionWithAffinityEntity> idVersionWithAffinityEntities) {
+        var ids = idVersionWithAffinityEntities.stream().map(IdVersionWithAffinityEntity::getId).toList();
+        var affinityGroups = idVersionWithAffinityEntities.stream().map(IdVersionWithAffinityEntity::getAffinityGroup).toList();
+        var affinities = idVersionWithAffinityEntities.stream().map(IdVersionWithAffinityEntity::getAffinity).toList();
         return Lists.newArrayList(namedParameterJdbcTemplate.query(
                 MOVE_PARKED_TO_READY,
-                SqlParameters.of(IdVersionEntity.Fields.id, JdbcTools.UUIDsToStringArray(ids), Types.ARRAY),
-                ShortTaskEntity.SHORT_TASK_ROW_MAPPER
+                SqlParameters.of(
+                    IdVersionWithAffinityEntity.Fields.id, JdbcTools.UUIDsToStringArray(ids), Types.ARRAY,
+                    AffinityGroupAndAffinity.Fields.affinityGroup, JdbcTools.toArray(affinityGroups), Types.ARRAY,
+                    AffinityGroupAndAffinity.Fields.affinity, JdbcTools.toArray(affinities), Types.ARRAY
+                ),
+                SHORT_TASK_ROW_MAPPER
             )
         );
     }
@@ -474,7 +511,7 @@ public class VirtualQueueManagerPlannerRepositoryImpl implements VirtualQueueMan
         return Sets.newHashSet(namedParameterJdbcTemplate.query(
                 READY_TO_HARD_DELETE,
                 SqlParameters.of("limit", batchSize, Types.BIGINT),
-                IdVersionWithAffinityEntity.ID_VERSION_WITH_AFFINITY_ROW_MAPPER
+                ID_VERSION_WITH_AFFINITY_ROW_MAPPER
             )
         );
     }

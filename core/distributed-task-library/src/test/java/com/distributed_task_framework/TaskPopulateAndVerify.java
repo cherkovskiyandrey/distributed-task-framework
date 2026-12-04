@@ -4,6 +4,7 @@ import com.distributed_task_framework.persistence.entity.TaskEntity;
 import com.distributed_task_framework.persistence.repository.TaskExtendedRepository;
 import com.distributed_task_framework.persistence.entity.ShortTaskEntity;
 import com.distributed_task_framework.persistence.entity.VirtualQueue;
+import com.distributed_task_framework.utils.FunctionWithException;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
@@ -319,10 +320,10 @@ public class TaskPopulateAndVerify {
             );
         }
 
-        public static GenerationSpec oneWithFixedWorkflow(LocalDateTime workflowCreatedDateTime) {
+        public static GenerationSpec withFixedWorkflow(int taskNumber, LocalDateTime workflowCreatedDateTime) {
             return GenerationSpec.of(
                 true,
-                1,
+                taskNumber,
                 false,
                 false,
                 false,
@@ -334,6 +335,10 @@ public class TaskPopulateAndVerify {
                 workflowCreatedDateTime,
                 null
             );
+        }
+
+        public static GenerationSpec oneWithFixedWorkflow(LocalDateTime workflowCreatedDateTime) {
+            return withFixedWorkflow(1, workflowCreatedDateTime);
         }
 
         public static GenerationSpec oneWithFixedWorkflowAndDifferentTime() {
@@ -495,6 +500,37 @@ public class TaskPopulateAndVerify {
             .collect(Collectors.toSet());
     }
 
+    @Value(staticConstructor = "of")
+    public static class RangePatcher {
+        Range<Integer> groupRange;
+        Map<Range<Integer>, FunctionWithException<TaskEntity, TaskEntity, Exception>> patcherByLevelRange;
+    }
+
+    public List<TaskEntity> patchNotSave(Collection<TaskEntity> parkedTaskEntities,
+                                         int totalGroups,
+                                         Collection<RangePatcher> rangePatchers) throws Exception {
+        var result = Lists.newArrayList(parkedTaskEntities);
+        for (var rangePatcher : rangePatchers) {
+            int groupNumberInclude = rangePatcher.getGroupRange().lowerEndpoint();
+            var groupNumberExclude = rangePatcher.getGroupRange().upperEndpoint();
+            var groupSize = groupNumberExclude - groupNumberInclude;
+
+            for (var levelPatcher : rangePatcher.getPatcherByLevelRange().entrySet()) {
+                int levelNumberInclude = levelPatcher.getKey().lowerEndpoint();
+                int levelNumberExclude = levelPatcher.getKey().upperEndpoint();
+
+                for (var level : IntStream.range(levelNumberInclude, levelNumberExclude).toArray()) {
+                    var taskBegin = level*totalGroups + groupNumberInclude;
+                    var taskEnd = taskBegin + groupSize;
+                    for (var taskId : IntStream.range(taskBegin, taskEnd).toArray()) {
+                        result.set(taskId, levelPatcher.getValue().call(result.get(taskId)));
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
     @Value
     @Builder(toBuilder = true)
     public static class VerifyVirtualQueueContext {
@@ -538,7 +574,7 @@ public class TaskPopulateAndVerify {
                 .allMatch(expectedVirtualQueue::equals);
             groupedTasks.put(expectedVirtualQueue, testedTasks);
 
-            if (wereMoved == null) {
+            if (wereMoved == null || ctx.getMovedShortTaskEntities() == null) {
                 continue;
             }
 

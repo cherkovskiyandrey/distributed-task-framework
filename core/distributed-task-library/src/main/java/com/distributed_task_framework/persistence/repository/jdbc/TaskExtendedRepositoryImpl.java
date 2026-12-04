@@ -347,7 +347,7 @@ public class TaskExtendedRepositoryImpl implements TaskExtendedRepository {
             JOIN UNNEST(:id::uuid[], :version::int[]) AS tmp(id, version)
             ON dt.id = tmp.id AND dt.version = tmp.version
             ORDER BY dt.id
-            FOR UPDATE
+            FOR UPDATE SKIP LOCKED
         )
         DELETE FROM _____dtf_tasks dt
         USING to_delete td
