@@ -1,17 +1,18 @@
 package com.distributed_task_framework.service.impl;
 
 
-import com.distributed_task_framework.model.Capabilities;
 import com.distributed_task_framework.BaseSpringIntegrationTest;
 import com.distributed_task_framework.TaskPopulateAndVerify;
+import com.distributed_task_framework.TransactionLocker;
+import com.distributed_task_framework.model.Capabilities;
 import com.distributed_task_framework.persistence.entity.TaskEntity;
 import com.distributed_task_framework.persistence.entity.VirtualQueue;
 import com.distributed_task_framework.persistence.repository.TaskExtendedRepository;
-import com.distributed_task_framework.service.internal.PlannerStateRegistry;
-import com.distributed_task_framework.utils.ExecutorUtils;
 import com.distributed_task_framework.service.internal.DistributedTaskMetricHelper;
 import com.distributed_task_framework.service.internal.PartitionTracker;
+import com.distributed_task_framework.service.internal.PlannerStateRegistry;
 import com.distributed_task_framework.service.internal.WorkerManager;
+import com.distributed_task_framework.utils.ExecutorUtils;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Range;
@@ -29,8 +30,10 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -51,8 +54,6 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
     TaskExtendedRepository taskExtendedRepository;
     @Autowired
     PlatformTransactionManager transactionManager;
-    @Autowired
-    PartitionTracker partitionTracker;
     @MockBean
     VirtualQueueStatService virtualQueueStatService;
     @Autowired
@@ -114,7 +115,6 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
         assertThat(plannerService.hasToBeActive()).isTrue();
     }
 
-    //todo
     @Test
     void shouldMoveTasks() {
         //when
@@ -184,6 +184,147 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
             .addAll(groupedTasks.get(VirtualQueue.READY))
             .build();
         this.verifyRegisteredPartitionFromTask(inReadyTasks);
+    }
+
+    @SneakyThrows
+    @Test
+    void shouldNotBlockAndShouldNotTouchNewTasksWhenInMoveTaskAndTheyBlockedByUserSession() {
+        //when
+        var populationSpecs = taskPopulateAndVerify.makePopulationSpec(ImmutableMap.of(
+                Range.closedOpen(0, 10), TaskPopulateAndVerify.GenerationSpec.withFixedWorkflow(2, LocalDateTime.now(clock))
+            )
+        );
+        taskPopulateAndVerify.populate(0, 5, VirtualQueue.READY, populationSpecs);
+        var newTaskEntities = taskPopulateAndVerify.populate(0, 20, VirtualQueue.NEW, populationSpecs);
+
+        var taskEntityToLock = newTaskEntities.stream().skip(5).limit(1).findFirst().orElseThrow();
+        var taskEntityToAffected = newTaskEntities.stream().skip(10 + 5).limit(1).findFirst().orElseThrow();
+        var affectedTaskEntities = Set.of(taskEntityToLock, taskEntityToAffected);
+
+        var transactionLocker = new TransactionLocker(
+            transactionManager,
+            () -> taskRepository.cancel(taskEntityToLock.getId())
+        );
+
+        transactionLocker.runAndLock();
+
+        //do
+        plannerService.processInLoop();
+        transactionLocker.unlock();
+
+        //verify
+        var newToParkedVerifyCtx = TaskPopulateAndVerify.VerifyVirtualQueueContext.builder()
+            .populationSpecRange(Range.closedOpen(0, 5))
+            .expectedVirtualQueueByRange(Map.of(
+                Range.closedOpen(0, 2),
+                TaskPopulateAndVerify.ExpectedVirtualQueue.in(VirtualQueue.PARKED)
+            ))
+            .populationSpecs(populationSpecs)
+            .affectedTaskEntities(newTaskEntities)
+            .build();
+        taskPopulateAndVerify.verifyVirtualQueue(newToParkedVerifyCtx);
+
+        var stillInNewVerifyCtx = TaskPopulateAndVerify.VerifyVirtualQueueContext.builder()
+            .populationSpecRange(Range.closedOpen(5, 6))
+            .expectedVirtualQueueByRange(Map.of(
+                Range.closedOpen(0, 2),
+                TaskPopulateAndVerify.ExpectedVirtualQueue.untouched(VirtualQueue.NEW)
+            ))
+            .populationSpecs(populationSpecs)
+            .affectedTaskEntities(newTaskEntities)
+            .build();
+        taskPopulateAndVerify.verifyVirtualQueue(stillInNewVerifyCtx);
+
+        var newToReadyVerifyCtx = TaskPopulateAndVerify.VerifyVirtualQueueContext.builder()
+            .populationSpecRange(Range.closedOpen(6, 10))
+            .expectedVirtualQueueByRange(Map.of(
+                Range.closedOpen(0, 2),
+                TaskPopulateAndVerify.ExpectedVirtualQueue.in(VirtualQueue.READY)
+            ))
+            .populationSpecs(populationSpecs)
+            .affectedTaskEntities(newTaskEntities)
+            .build();
+        taskPopulateAndVerify.verifyVirtualQueue(newToReadyVerifyCtx);
+
+        varifyNotExistsPartitionByTask(affectedTaskEntities);
+    }
+
+    //todo: check when DELETED task has been already deleted
+    @SneakyThrows
+    @Test
+    void shouldNotBlockAndShouldNotTouchParkedTasksWhenInMoveTaskAndTheyBlockedByUserSession() {
+        //when
+        var populationSpecs = taskPopulateAndVerify.makePopulationSpec(ImmutableMap.of(
+                Range.closedOpen(0, 10), TaskPopulateAndVerify.GenerationSpec.withFixedWorkflow(2, LocalDateTime.now(clock))
+            )
+        );
+        var deletedTaskEntities = taskPopulateAndVerify.populate(0, 5, VirtualQueue.DELETED, populationSpecs);
+        var parkedTaskEntities = taskPopulateAndVerify.populate(0, 20, VirtualQueue.PARKED, populationSpecs);
+
+        var taskEntityToLock = parkedTaskEntities.stream().limit(1).findFirst().orElseThrow();
+        var taskEntityToAffected = parkedTaskEntities.stream().skip(10).limit(1).findFirst().orElseThrow();
+        var affectedTaskEntities = Set.of(taskEntityToLock, taskEntityToAffected);
+
+        var taskEntitiesToHardRemoved = deletedTaskEntities.stream().skip(1).toList();
+
+        var transactionLocker = new TransactionLocker(
+            transactionManager,
+            () -> taskRepository.cancel(taskEntityToLock.getId())
+        );
+
+        transactionLocker.runAndLock();
+
+        //do
+        plannerService.processInLoop();
+        transactionLocker.unlock();
+
+        //verify
+        var stillInParkedByLockVerifyCtx = TaskPopulateAndVerify.VerifyVirtualQueueContext.builder()
+            .populationSpecRange(Range.closedOpen(0, 1))
+            .expectedVirtualQueueByRange(Map.of(
+                Range.closedOpen(0, 2),
+                TaskPopulateAndVerify.ExpectedVirtualQueue.untouched(VirtualQueue.PARKED)
+            ))
+            .populationSpecs(populationSpecs)
+            .affectedTaskEntities(parkedTaskEntities)
+            .build();
+        taskPopulateAndVerify.verifyVirtualQueue(stillInParkedByLockVerifyCtx);
+
+        var parkedToReadyVerifyCtx = TaskPopulateAndVerify.VerifyVirtualQueueContext.builder()
+            .populationSpecRange(Range.closedOpen(1, 5))
+            .expectedVirtualQueueByRange(Map.of(
+                Range.closedOpen(0, 2),
+                TaskPopulateAndVerify.ExpectedVirtualQueue.in(VirtualQueue.READY)
+            ))
+            .populationSpecs(populationSpecs)
+            .affectedTaskEntities(parkedTaskEntities)
+            .build();
+        taskPopulateAndVerify.verifyVirtualQueue(parkedToReadyVerifyCtx);
+
+        var stillInParkedVerifyCtx = TaskPopulateAndVerify.VerifyVirtualQueueContext.builder()
+            .populationSpecRange(Range.closedOpen(5, 10))
+            .expectedVirtualQueueByRange(Map.of(
+                Range.closedOpen(0, 2),
+                TaskPopulateAndVerify.ExpectedVirtualQueue.untouched(VirtualQueue.PARKED)
+            ))
+            .populationSpecs(populationSpecs)
+            .affectedTaskEntities(parkedTaskEntities)
+            .build();
+        taskPopulateAndVerify.verifyVirtualQueue(stillInParkedVerifyCtx);
+
+        var stillInDeletedByLockVerifyCtx = TaskPopulateAndVerify.VerifyVirtualQueueContext.builder()
+            .populationSpecRange(Range.closedOpen(0, 1))
+            .expectedVirtualQueueByRange(Map.of(
+                Range.closedOpen(0, 1),
+                TaskPopulateAndVerify.ExpectedVirtualQueue.untouched(VirtualQueue.DELETED)
+            ))
+            .populationSpecs(populationSpecs)
+            .affectedTaskEntities(deletedTaskEntities)
+            .build();
+        taskPopulateAndVerify.verifyVirtualQueue(stillInDeletedByLockVerifyCtx);
+
+        varifyNotExistsPartitionByTask(affectedTaskEntities);
+        verifyTasksAreHardDeleted(taskEntitiesToHardRemoved);
     }
 
     private void waitForDeletedQueueIsEmpty() {
