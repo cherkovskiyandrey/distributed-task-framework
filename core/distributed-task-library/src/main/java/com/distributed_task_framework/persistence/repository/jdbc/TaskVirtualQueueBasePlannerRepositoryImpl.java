@@ -68,7 +68,7 @@ public class TaskVirtualQueueBasePlannerRepositoryImpl implements TaskVirtualQue
     }
 
 
-    // Match the index order in both null-affinity branches so PostgreSQL can stop at LIMIT.
+    // Include the IS NULL column in ORDER BY so PostgreSQL can use the index order.
     //language=PostgreSQL
     private static final String PARTITION_STAT_COUNT_SELECT = """
         WITH 
@@ -134,7 +134,7 @@ public class TaskVirtualQueueBasePlannerRepositoryImpl implements TaskVirtualQue
                         )
                         AND d.execution_date_utc <= :executionDateUtc
                     )
-                    ORDER BY d.task_name, d.affinity_group NULLS LAST, d.virtual_queue, d.execution_date_utc
+                    ORDER BY d.affinity_group NULLS LAST, d.execution_date_utc
                     LIMIT :limit
                 ) tmp
             ) c
@@ -251,7 +251,7 @@ public class TaskVirtualQueueBasePlannerRepositoryImpl implements TaskVirtualQue
                     OR NOT (d.assigned_worker = ANY ((:knownNodes)::uuid[]))
                 )
                 AND d.execution_date_utc <= :executionDateUtc
-                ORDER BY d.task_name, d.affinity_group NULLS LAST, d.virtual_queue, d.execution_date_utc
+                ORDER BY d.affinity_group NULLS LAST, d.execution_date_utc
                 LIMIT p.lim
             ) t
         ) all_tasks
