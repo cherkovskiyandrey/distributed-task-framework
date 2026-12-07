@@ -294,7 +294,6 @@ public class VirtualQueueManagerPlannerImpl extends AbstractPlannerImpl {
         return moveParkedToReadyResult.getNumMovedToReadyTasks();
     }
 
-    //return list of tasks which moving failed because of concurrent changes
     private MoveParkedToReadyResult moveParkedToReady(Set<IdVersionWithAffinityEntity> readyToHardDelete,
                                                       Set<Partition> activePartitions) throws Exception {
         var affinityGroupWithAffinity = readyToHardDelete.stream()

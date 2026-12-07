@@ -74,7 +74,6 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.function.Predicate;
@@ -104,7 +103,7 @@ public abstract class BaseSpringIntegrationTest {
     CommonSettings commonSettings;
     @Autowired
     NodeStateRepository nodeStateRepository;
-    @Autowired
+    @SpyBean
     TaskRepository taskRepository;
     @Autowired
     RegisteredTaskRepository registeredTaskRepository;
@@ -380,7 +379,7 @@ public abstract class BaseSpringIntegrationTest {
         );
     }
 
-    protected void varifyNotExistsPartitionByTask(Collection<TaskEntity> taskEntities) {
+    protected void verifyNotExistsPartitionByTask(Collection<TaskEntity> taskEntities) {
         var partitionFromTasks = taskEntities.stream()
             .map(taskMapper::mapToPartition)
             .collect(Collectors.toSet());
@@ -395,6 +394,13 @@ public abstract class BaseSpringIntegrationTest {
         assertThat(
             taskEntities.stream()
                 .noneMatch(taskEntity -> taskRepository.findById(taskEntity.getId()).isPresent())
+        ).isTrue();
+    }
+
+    protected void verifyTaskExists(Collection<TaskEntity> taskEntities) {
+        assertThat(
+            taskEntities.stream()
+                .allMatch(taskEntity -> taskRepository.findById(taskEntity.getId()).isPresent())
         ).isTrue();
     }
 

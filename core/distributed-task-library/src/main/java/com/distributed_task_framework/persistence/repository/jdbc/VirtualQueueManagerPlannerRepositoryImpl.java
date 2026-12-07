@@ -321,9 +321,10 @@ public class VirtualQueueManagerPlannerRepositoryImpl implements VirtualQueueMan
             FOR NO KEY UPDATE OF d SKIP LOCKED
         ),
         -- protection from case: https://github.com/cherkovskiyandrey/distributed-task-framework/issues/90
-        -- NEW:(T1(afg1+af1, v1), T2(afg1+af1, v1)) ===TASKS_FROM_NEW_SELECT===> (T1(afg1+af1)->READY, T2(afg1+af1)->PARKED)
-        -- ===CANCEL/JOIN_PLANNER===> NEW:(T1(afg1+af1, v2), T2(afg1+af1, v1))
-        -- ===MOVE_NEW_TO_READY_AND_PARKED===> detect T1 and T2 and skip in current tick    
+        -- NEW:(T(afg1+af1, wf1, v1), T(afg1+af1, wf2, v1)) ===TASKS_FROM_NEW_SELECT===> 
+        -- (T(afg1+af1, wf1, v1)->READY, T(afg1+af1, wf2, v1)->PARKED)
+        -- ===CANCEL/JOIN_PLANNER===> NEW:(T(afg1+af1, wf1, v2), T(afg1+af1, wf2, v1))
+        -- ===MOVE_NEW_TO_READY_AND_PARKED===> detect T(afg1+af1, wf1, v2) and T(afg1+af1, wf2, v1) and skip in current tick    
         broken_pairs AS (
             SELECT DISTINCT c.affinity_group, c.affinity
             FROM to_update c
