@@ -101,6 +101,7 @@ public class VirtualQueueManagerPlannerRepositoryImpl implements VirtualQueueMan
     }
 
 
+    // Include the IS NULL column in ORDER BY so PostgreSQL can use the index order.
     //language=postgresql
     private static final String AFFINITY_GROUP_TABLE_SELECT = """
         WITH params(affinity_group) AS (
@@ -128,14 +129,14 @@ public class VirtualQueueManagerPlannerRepositoryImpl implements VirtualQueueMan
                 FROM _____dtf_tasks d
                 WHERE d.virtual_queue = 'NEW'::_____dtf_virtual_queue_type
                 AND d.affinity_group IS NULL
-                ORDER BY d.workflow_created_date_utc
+                ORDER BY d.affinity_group NULLS LAST, d.workflow_created_date_utc
                 LIMIT :limit
             ) tmp
         ) AS number
         WHERE :hasNullGroup
         """;
 
-    //SUPPOSED USED INDEXES: _____dtf_tasks_vq_ag_wcdu_idx
+    //SUPPOSED USED INDEXES: _____dtf_tasks_new_afg_wcdu_idx
     @Override
     public Set<AffinityGroupStat> affinityGroupInNewVirtualQueueStat(Set<AffinityGroupWrapper> knownAffinityGroups,
                                                                      int affinityGroupLimit) {
@@ -185,7 +186,7 @@ public class VirtualQueueManagerPlannerRepositoryImpl implements VirtualQueueMan
             WHERE :hasNullGroup
                 AND d.virtual_queue  = 'NEW'::_____dtf_virtual_queue_type
                 AND d.affinity_group IS NULL
-            ORDER BY d.workflow_created_date_utc
+            ORDER BY d.affinity_group NULLS LAST, d.workflow_created_date_utc
             LIMIT :nullNumber
         ),
         new_raw_union_portion AS (
@@ -269,7 +270,7 @@ public class VirtualQueueManagerPlannerRepositoryImpl implements VirtualQueueMan
         FROM new_portion np
         """;
 
-    //SUPPOSED USED INDEXES: _____dtf_tasks_parked_ag_a_wcdu_wid_idx, _____dtf_tasks_ag_a_vq_wid_idx, _____dtf_tasks_vq_ag_wcdu_idx, _____dtf_tasks_wid_idx
+    //SUPPOSED USED INDEXES: _____dtf_tasks_parked_ag_a_wcdu_wid_idx, _____dtf_tasks_ag_a_vq_wid_idx, _____dtf_tasks_new_afg_wcdu_idx, _____dtf_tasks_wid_idx
     @Override
     public List<IdVersionWithVirtualQueue> getTasksFromNew(Set<AffinityGroupStat> affinityGroupStats) {
         if (affinityGroupStats.isEmpty()) {
