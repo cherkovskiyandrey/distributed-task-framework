@@ -75,6 +75,9 @@ allprojects {
         implementation libs.jackson.databind
         implementation libs.guava
         implementation libs.commons.lang3
+
+        //Test
+        testImplementation platform(libs.testcontainers.bom)
     }
 
     java {
