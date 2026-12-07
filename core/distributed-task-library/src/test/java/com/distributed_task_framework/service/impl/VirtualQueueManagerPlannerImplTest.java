@@ -250,6 +250,7 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
     }
 
     //todo: check when DELETED task has been already deleted
+    <<<<<<
     @SneakyThrows
     @Test
     void shouldNotBlockAndShouldNotTouchParkedTasksWhenInMoveTaskAndTheyBlockedByUserSession() {
