@@ -95,8 +95,6 @@ import static org.awaitility.Awaitility.await;
 @FieldDefaults(level = AccessLevel.PROTECTED)
 public abstract class BaseSpringIntegrationTest {
 
-    protected static final Comparator<LocalDateTime> LOCAL_DATE_TIME_COMPARATOR_TO_SECONDS = Comparator.comparing(a -> a.truncatedTo(ChronoUnit.SECONDS));
-
     @Autowired
     TestClock clock;
     @Autowired

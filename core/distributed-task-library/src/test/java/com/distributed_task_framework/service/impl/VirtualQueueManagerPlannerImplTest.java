@@ -63,6 +63,7 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
     PlannerStateRegistry plannerStateRegistry;
     VirtualQueueManagerPlannerImpl plannerService;
     ExecutorService executorService;
+    TransactionLocker transactionLocker;
 
     @BeforeEach
     public void init() {
@@ -87,6 +88,10 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
     @SneakyThrows
     @AfterEach
     void destroy() {
+        if (transactionLocker != null) {
+            transactionLocker.unlock();
+            transactionLocker = null;
+        }
         plannerService.stop();
         plannerService.cleanup();
         executorService.shutdownNow();
@@ -200,7 +205,7 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
         var taskEntityToAffected = newTaskEntities.stream().skip(10 + 5).limit(1).findFirst().orElseThrow();
         var affectedTaskEntities = Set.of(taskEntityToLock, taskEntityToAffected);
 
-        var transactionLocker = new TransactionLocker(
+        transactionLocker = new TransactionLocker(
             transactionManager,
             () -> taskRepository.cancel(taskEntityToLock.getId())
         );
@@ -245,7 +250,6 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
         taskPopulateAndVerify.verifyVirtualQueue(newToReadyVerifyCtx);
 
         verifyNotExistsPartitionByTask(affectedTaskEntities);
-        transactionLocker.unlock();
     }
 
     @SneakyThrows
@@ -265,7 +269,7 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
 
         var taskEntitiesToHardRemoved = deletedTaskEntities.stream().skip(1).toList();
 
-        var transactionLocker = new TransactionLocker(
+        transactionLocker = new TransactionLocker(
             transactionManager,
             () -> taskRepository.cancel(taskEntityToLock.getId())
         );
@@ -322,7 +326,6 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
 
         verifyNotExistsPartitionByTask(affectedTaskEntities);
         verifyTasksAreHardDeleted(taskEntitiesToHardRemoved);
-        transactionLocker.unlock();
     }
 
     @SneakyThrows
@@ -339,7 +342,7 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
         var taskEntityToParallelDeleting = deletedTaskEntities.stream().limit(1).findFirst().orElseThrow();
         var taskEntitiesToHardRemoved = deletedTaskEntities.stream().skip(1).toList();
 
-        final var transactionLocker = new TransactionLocker(
+        transactionLocker = new TransactionLocker(
             transactionManager,
             () -> taskRepository.deleteById(taskEntityToParallelDeleting.getId())
         );
@@ -385,7 +388,6 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
 
         verifyTasksAreHardDeleted(taskEntitiesToHardRemoved);
         verifyTaskExists(List.of(taskEntityToParallelDeleting));
-        transactionLocker.unlock();
     }
 
     private void waitForDeletedQueueIsEmpty() {

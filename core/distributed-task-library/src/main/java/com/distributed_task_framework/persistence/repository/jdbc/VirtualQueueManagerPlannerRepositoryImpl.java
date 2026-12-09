@@ -6,6 +6,7 @@ import com.distributed_task_framework.exception.UnknownTaskException;
 import com.distributed_task_framework.model.AffinityGroupAndAffinity;
 import com.distributed_task_framework.model.AffinityGroupStat;
 import com.distributed_task_framework.model.AffinityGroupWrapper;
+import com.distributed_task_framework.persistence.entity.IdVersionEntity;
 import com.distributed_task_framework.persistence.entity.IdVersionWithAffinityEntity;
 import com.distributed_task_framework.persistence.entity.ShortTaskEntity;
 import com.distributed_task_framework.persistence.entity.TaskEntity;
@@ -445,7 +446,7 @@ public class VirtualQueueManagerPlannerRepositoryImpl implements VirtualQueueMan
     private static final String MOVE_PARKED_TO_READY = """
         WITH to_update AS (
             SELECT id, affinity_group, affinity
-            FROM unnest(:id::uuid[], :affinityGroup::text[], :affinity::text[]) AS t(id, affinity_group, affinity)
+            FROM UNNEST(:id::uuid[], :affinityGroup::text[], :affinity::text[]) AS t(id, affinity_group, affinity)
         ),
         locked AS (
             SELECT d.id, c.affinity_group, c.affinity
@@ -629,6 +630,39 @@ public class VirtualQueueManagerPlannerRepositoryImpl implements VirtualQueueMan
             .optimisticLockTaskIds(optimisticLockIds)
             .unknownTaskIds(Lists.newArrayList(unknownTaskIds))
             .build();
+    }
+
+
+    //language=postgresql
+    private static final String DELETE_BY_IDS_VERSIONS = """
+        WITH to_delete AS (
+            SELECT dt.id
+            FROM _____dtf_tasks dt
+            JOIN UNNEST(:id::uuid[], :version::int[]) AS tmp(id, version)
+            ON dt.id = tmp.id AND dt.version = tmp.version
+            ORDER BY dt.id
+            FOR UPDATE SKIP LOCKED
+        )
+        DELETE FROM _____dtf_tasks dt
+        USING to_delete td
+        WHERE dt.id = td.id
+        RETURNING dt.id, dt.version
+        """;
+
+    //SUPPOSED USED INDEXES: _____dtf_tasks_pkey
+    @Override
+    public Collection<IdVersionEntity> deleteByIdVersion(Collection<IdVersionEntity> taskIdVersions) {
+        var taskIds = taskIdVersions.stream().map(IdVersionEntity::getId).toList();
+        var taskVersions = taskIdVersions.stream().map(IdVersionEntity::getVersion).toList();
+        return Sets.newHashSet(namedParameterJdbcTemplate.query(
+                DELETE_BY_IDS_VERSIONS,
+                SqlParameters.of(
+                    TaskEntity.Fields.id, JdbcTools.UUIDsToStringArray(taskIds), Types.ARRAY,
+                    TaskEntity.Fields.version, JdbcTools.toLongArray(taskVersions), Types.ARRAY
+                ),
+                IdVersionEntity.ID_VERSION_ROW_MAPPER
+            )
+        );
     }
 
     private TaskEntity prepareToSoftDelete(TaskEntity taskEntity) {

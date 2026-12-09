@@ -288,7 +288,7 @@ public class VirtualQueueManagerPlannerImpl extends AbstractPlannerImpl {
         );
         var conflictedTaskIdVersions = Sets.difference(Sets.newHashSet(idVersionToHardDelete), Sets.newHashSet(deletedTaskIdVersions));
         if (!conflictedTaskIdVersions.isEmpty()) {
-            log.warn("processDeletedQueue(): CONFLICTED conflictedTaskIdVersions=[{}]", conflictedTaskIdVersions);
+            log.info("processDeletedQueue(): CONFLICTED conflictedTaskIdVersions=[{}]", conflictedTaskIdVersions);
         }
 
         return moveParkedToReadyResult.getNumMovedToReadyTasks();

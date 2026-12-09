@@ -1,7 +1,8 @@
 package com.distributed_task_framework.persistence.repository;
 
 import com.distributed_task_framework.TaskPopulateAndVerify;
-import com.distributed_task_framework.comparator.RoundingLocalDateTimeComparator;
+import com.distributed_task_framework.TransactionLocker;
+import com.distributed_task_framework.comparator.TaskRecursiveComparatorFactory;
 import com.distributed_task_framework.model.TaskId;
 import com.distributed_task_framework.persistence.entity.TaskEntity;
 import com.distributed_task_framework.persistence.entity.VirtualQueue;
@@ -9,17 +10,21 @@ import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Range;
 import lombok.AccessLevel;
+import lombok.SneakyThrows;
 import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
 import org.assertj.core.api.Assertions;
-import org.assertj.core.api.recursive.comparison.RecursiveComparisonConfiguration;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.LocalDateTime;
 import java.util.Comparator;
+import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -31,6 +36,18 @@ class TaskWorkerRepositoryImplTest extends BaseRepositoryTest {
     @Autowired
     @Qualifier("taskWorkerRepositoryImpl")
     TaskWorkerRepository repository;
+    @Autowired
+    PlatformTransactionManager platformTransactionManager;
+    TransactionLocker transactionLocker;
+
+    @SneakyThrows
+    @AfterEach
+    void clear() {
+        if (transactionLocker != null) {
+            transactionLocker.unlock();
+            transactionLocker = null;
+        }
+    }
 
     @Test
     void shouldGetNextTasks() {
@@ -63,9 +80,60 @@ class TaskWorkerRepositoryImplTest extends BaseRepositoryTest {
             .limit(10)
             .toList();
         Assertions.assertThat(actualTasks)
-            .usingRecursiveComparison(RecursiveComparisonConfiguration.builder()
-                .withComparatorForType(new RoundingLocalDateTimeComparator(), LocalDateTime.class)
-                .build()).isEqualTo(expectedTasks);
+            .usingRecursiveComparison(TaskRecursiveComparatorFactory.def())
+            .isEqualTo(expectedTasks);
+    }
+
+    @SneakyThrows
+    @Test
+    void shouldUpdateWorker() {
+        //when
+        var knownPopulationSpecs = taskPopulateAndVerify.makePopulationSpec(ImmutableMap.of(
+                Range.closedOpen(0, 2), TaskPopulateAndVerify.GenerationSpec.withAutoAssignedWorker(1)
+            )
+        );
+        var populateNewTasks = taskPopulateAndVerify.populate(0, 2, VirtualQueue.NEW, knownPopulationSpecs);
+
+        var populateNewShortTasks = populateNewTasks.stream()
+            .map(taskEntity -> taskEntity.toBuilder()
+                .assignedWorker(UUID.randomUUID())
+                .lastAssignedDateUtc(LocalDateTime.now(clock).minusDays(10))
+                .build()
+            )
+            .map(taskMapper::mapToShort)
+            .toList();
+
+        var lockedTask = populateNewTasks.stream().limit(1).findFirst().orElseThrow();
+        var changedTask = populateNewShortTasks.stream().skip(1).limit(1).findFirst().orElseThrow();
+
+        transactionLocker = new TransactionLocker(
+            platformTransactionManager,
+            () -> taskRepository.cancel(lockedTask.getId())
+        );
+
+        transactionLocker.runAndLock();
+
+        //do
+        var affectedShortEntities = repository.updateWorker(populateNewShortTasks);
+
+        //verify
+        assertThat(affectedShortEntities).singleElement()
+            .usingRecursiveComparison(TaskRecursiveComparatorFactory.withNextVersion())
+            .isEqualTo(changedTask);
+        assertThat(taskRepository.findAll())
+            .filteredOn(t -> Objects.equals(t.getId(), changedTask.getId()))
+            .singleElement()
+            .satisfies(taskEntity -> assertThat(taskMapper.mapToShort(taskEntity))
+                .usingRecursiveComparison(TaskRecursiveComparatorFactory.withNextVersion())
+                .isEqualTo(changedTask)
+            );
+        assertThat(taskRepository.findAll())
+            .filteredOn(t -> Objects.equals(t.getId(), lockedTask.getId()))
+            .singleElement()
+            .satisfies(taskEntity -> assertThat(taskEntity)
+                .usingRecursiveComparison(TaskRecursiveComparatorFactory.def())
+                .isEqualTo(lockedTask)
+            );
     }
 
     @Test

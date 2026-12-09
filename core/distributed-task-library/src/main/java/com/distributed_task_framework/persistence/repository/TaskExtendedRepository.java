@@ -1,8 +1,6 @@
 package com.distributed_task_framework.persistence.repository;
 
 import com.distributed_task_framework.exception.OptimisticLockException;
-import com.distributed_task_framework.persistence.entity.IdVersionEntity;
-import com.distributed_task_framework.persistence.entity.ShortTaskEntity;
 import com.distributed_task_framework.persistence.entity.TaskEntity;
 import com.distributed_task_framework.persistence.entity.TaskIdEntity;
 import com.google.common.annotations.VisibleForTesting;
@@ -25,8 +23,6 @@ public interface TaskExtendedRepository {
 
     Collection<TaskEntity> saveAll(Collection<TaskEntity> taskEntities);
 
-    void updateAll(Collection<ShortTaskEntity> plannedTasks);
-
     Optional<TaskEntity> find(UUID taskId);
 
     @VisibleForTesting
@@ -45,6 +41,4 @@ public interface TaskExtendedRepository {
     Set<UUID> filterExistedTaskIds(Set<UUID> requestedTaskIds);
 
     Collection<TaskIdEntity> findAllTaskId(Collection<UUID> taskIds);
-
-    Collection<IdVersionEntity> deleteByIdVersion(Collection<IdVersionEntity> taskIdVersions);
 }

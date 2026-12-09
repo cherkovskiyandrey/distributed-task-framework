@@ -1,22 +1,24 @@
 package com.distributed_task_framework.persistence.repository;
 
 import com.distributed_task_framework.TaskPopulateAndVerify;
+import com.distributed_task_framework.TransactionLocker;
 import com.distributed_task_framework.model.AffinityGroupAndAffinity;
 import com.distributed_task_framework.model.AffinityGroupStat;
 import com.distributed_task_framework.model.AffinityGroupWrapper;
+import com.distributed_task_framework.persistence.entity.IdVersionEntity;
 import com.distributed_task_framework.persistence.entity.TaskEntity;
 import com.distributed_task_framework.persistence.entity.VirtualQueue;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Range;
-import lombok.AccessLevel;
 import lombok.SneakyThrows;
-import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -25,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -33,11 +36,22 @@ import static java.time.LocalDateTime.now;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Slf4j
-@FieldDefaults(level = AccessLevel.PRIVATE)
 class VirtualQueueManagerPlannerRepositoryTest extends BaseRepositoryTest {
     @Autowired
     @Qualifier("virtualQueueManagerPlannerRepositoryImpl")
     VirtualQueueManagerPlannerRepository repository;
+    @Autowired
+    PlatformTransactionManager platformTransactionManager;
+    TransactionLocker transactionLocker;
+
+    @SneakyThrows
+    @AfterEach
+    public void clear() {
+        if (transactionLocker != null) {
+            transactionLocker.unlock();
+            transactionLocker = null;
+        }
+    }
 
 
     @Test
@@ -443,7 +457,6 @@ class VirtualQueueManagerPlannerRepositoryTest extends BaseRepositoryTest {
         taskPopulateAndVerify.verifyVirtualQueue(movedWithSameWorkflowIdToReadyVerifyCtx);
     }
 
-    //todo: test for broken_pairs
     @SneakyThrows
     @Test
     void shouldMoveParkedToReady() {
@@ -516,6 +529,39 @@ class VirtualQueueManagerPlannerRepositoryTest extends BaseRepositoryTest {
             ))
             .build();
         taskPopulateAndVerify.verifyVirtualQueue(stillParkedVerifyCtx);
+    }
+
+    @SneakyThrows
+    @Test
+    void shouldDeleteByIdVersion() {
+        //when
+        var taskEntity1 = taskRepository.saveOrUpdate(createTaskEntity());
+        var taskEntity2 = taskRepository.saveOrUpdate(createTaskEntity());
+        var taskEntity3 = taskRepository.saveOrUpdate(createTaskEntity());
+        var taskEntityToLock = taskRepository.saveOrUpdate(createTaskEntity());
+
+        transactionLocker = new TransactionLocker(
+            platformTransactionManager,
+            () -> taskRepository.saveOrUpdate(taskEntityToLock.toBuilder().deletedAt(null).build())
+        );
+
+        transactionLocker.runAndLock();
+
+        //do
+        repository.deleteByIdVersion(List.of(
+            IdVersionEntity.builder().id(taskEntity1.getId()).version(taskEntity1.getVersion()).build(),
+            IdVersionEntity.builder().id(taskEntity2.getId()).version(taskEntity2.getVersion() + 1).build(),
+            IdVersionEntity.builder().id(UUID.randomUUID()).version(taskEntity1.getVersion()).build(),
+            IdVersionEntity.builder().id(taskEntityToLock.getId()).version(taskEntityToLock.getVersion()).build()
+        ));
+        transactionLocker.unlock();
+        transactionLocker = null;
+
+        //verify
+        assertThat(taskExtendedRepository.find(taskEntity1.getId())).isEmpty();
+        assertThat(taskExtendedRepository.find(taskEntity2.getId())).isNotEmpty();
+        assertThat(taskExtendedRepository.find(taskEntity3.getId())).isNotEmpty();
+        assertThat(taskExtendedRepository.find(taskEntityToLock.getId())).isNotEmpty();
     }
 
     private Set<AffinityGroupStat> toAffinityGroupStat(List<TaskPopulateAndVerify.PopulationSpec> affinityGroupAndAffinities, int limit) {

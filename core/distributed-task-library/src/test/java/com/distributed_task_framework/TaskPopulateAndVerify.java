@@ -480,13 +480,6 @@ public class TaskPopulateAndVerify {
         return taskExtendedRepository.saveAll(taskEntities);
     }
 
-    private static LocalDateTime truncateLocalDateTime(LocalDateTime time) {
-        if (time == null)
-            return null;
-
-        return time.truncatedTo(ChronoUnit.MICROS);
-    }
-
     private LocalDateTime now() {
         // On Linux it has nanoseconds, which after rounding in DB leads to non-equal dates
         // https://stackoverflow.com/questions/65594874/java-15-nanoseconds-precision-causing-issues-on-linux-environment

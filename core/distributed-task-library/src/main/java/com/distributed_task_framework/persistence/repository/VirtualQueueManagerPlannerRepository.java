@@ -54,4 +54,6 @@ public interface VirtualQueueManagerPlannerRepository {
      * @throws BatchUpdateException
      */
     void softDeleteAll(Collection<TaskEntity> taskEntities);
+
+    Collection<IdVersionEntity> deleteByIdVersion(Collection<IdVersionEntity> taskIdVersions);
 }
