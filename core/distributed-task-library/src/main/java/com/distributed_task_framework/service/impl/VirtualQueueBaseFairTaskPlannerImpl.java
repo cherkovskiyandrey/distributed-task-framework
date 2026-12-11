@@ -269,15 +269,16 @@ public class VirtualQueueBaseFairTaskPlannerImpl extends AbstractPlannerImpl {
             unplannedActualTasks,
             batchRouteMap.getTaskNameNodeQuota()
         );
-        taskRepository.updateAll(plannedTasks);
-        virtualQueueStatService.updatePlannedTasks(plannedTasks);
+        var actualPlannedTasks = taskRepository.updateWorker(plannedTasks);
+        virtualQueueStatService.updatePlannedTasks(actualPlannedTasks);
         log.info(
-            "planTaskFromActiveQueue(): unplannedActualTasks=[{}], plannedTasks=[{}]",
+            "planTaskFromActiveQueue(): unplannedActualTasks=[{}], plannedTasks=[{}], actualPlannedTasks=[{}]",
             toIdList(unplannedActualTasks),
-            toIdList(plannedTasks)
+            toIdList(plannedTasks),
+            toIdList(actualPlannedTasks)
         );
 
-        return plannedTasks.size();
+        return actualPlannedTasks.size();
     }
 
     private Map<String, Integer> fillNodeTaskLimits(Set<String> availableTaskNames) {

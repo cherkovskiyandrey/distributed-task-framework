@@ -1,20 +1,24 @@
 package com.distributed_task_framework.persistence.repository;
 
 import com.distributed_task_framework.TaskPopulateAndVerify;
+import com.distributed_task_framework.TransactionLocker;
 import com.distributed_task_framework.model.AffinityGroupAndAffinity;
 import com.distributed_task_framework.model.AffinityGroupStat;
 import com.distributed_task_framework.model.AffinityGroupWrapper;
+import com.distributed_task_framework.persistence.entity.IdVersionEntity;
 import com.distributed_task_framework.persistence.entity.TaskEntity;
 import com.distributed_task_framework.persistence.entity.VirtualQueue;
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Range;
-import lombok.AccessLevel;
-import lombok.experimental.FieldDefaults;
+import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -23,20 +27,31 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
-import java.util.stream.Stream;
 
 import static com.distributed_task_framework.TaskPopulateAndVerify.getAffinityGroup;
 import static java.time.LocalDateTime.now;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Slf4j
-@FieldDefaults(level = AccessLevel.PRIVATE)
 class VirtualQueueManagerPlannerRepositoryTest extends BaseRepositoryTest {
     @Autowired
     @Qualifier("virtualQueueManagerPlannerRepositoryImpl")
     VirtualQueueManagerPlannerRepository repository;
+    @Autowired
+    PlatformTransactionManager platformTransactionManager;
+    TransactionLocker transactionLocker;
+
+    @SneakyThrows
+    @AfterEach
+    public void clear() {
+        if (transactionLocker != null) {
+            transactionLocker.unlock();
+            transactionLocker = null;
+        }
+    }
 
 
     @Test
@@ -172,13 +187,13 @@ class VirtualQueueManagerPlannerRepositoryTest extends BaseRepositoryTest {
         var newTaskEntities = taskPopulateAndVerify.populate(0, 70, VirtualQueue.NEW, populationSpecs);
 
         //do
-        var idVersionWithVirtualQueues = repository.getTasksFromNew(toAffinityGroupStat(populationSpecs, limit));
+        var shortTaskEntities = repository.getTasksFromNew(toAffinityGroupStat(populationSpecs, limit));
 
         //verify
-        var movedShortTaskEntities = idVersionWithVirtualQueues.stream()
-            .map(idVersionWithVirtualQueue -> taskRepository.findById(idVersionWithVirtualQueue.getId())
+        var movedShortTaskEntities = shortTaskEntities.stream()
+            .map(shortTaskEntity -> taskRepository.findById(shortTaskEntity.getId())
                 .map(taskEntity -> taskEntity.toBuilder()
-                    .virtualQueue(idVersionWithVirtualQueue.getVirtualQueue())
+                    .virtualQueue(shortTaskEntity.getVirtualQueue())
                     .build()
                 )
                 .orElseThrow()
@@ -231,45 +246,62 @@ class VirtualQueueManagerPlannerRepositoryTest extends BaseRepositoryTest {
         );
     }
 
+    @SneakyThrows
     @Test
     void shouldMoveNewToReadyAndParked() {
         //when
         var populationSpecs = taskPopulateAndVerify.makePopulationSpec(ImmutableMap.of(
-                Range.closedOpen(0, 10), TaskPopulateAndVerify.GenerationSpec.one()
+                Range.closedOpen(0, 10), TaskPopulateAndVerify.GenerationSpec.withFixedWorkflow(2, LocalDateTime.now(clock))
             )
         );
-        var parkedTaskEntities = taskPopulateAndVerify.populate(0, 10, VirtualQueue.NEW, populationSpecs);
+        var parkedTaskEntities = taskPopulateAndVerify.populate(0, 20, VirtualQueue.NEW, populationSpecs);
 
-        var shouldMovedToReadyIdVersion = parkedTaskEntities.stream()
-            .limit(4)
-            .map(taskEntity -> taskEntity.toBuilder()
-                .virtualQueue(VirtualQueue.READY)
-                .build()
+        var patchedTaskEntities = taskPopulateAndVerify.patchNotSave(
+            parkedTaskEntities,
+            10,
+            ImmutableList.of(
+                TaskPopulateAndVerify.RangePatcher.of(
+                    Range.closed(0, 4),
+                    Map.of(
+                        Range.closed(0, 1),
+                        taskEntity -> taskEntity.toBuilder().virtualQueue(VirtualQueue.READY).build(),
+                        Range.closed(1, 2),
+                        taskEntity -> taskEntity.toBuilder().virtualQueue(VirtualQueue.PARKED).build()
+                    )
+                ),
+                TaskPopulateAndVerify.RangePatcher.of(
+                    Range.closed(4, 8),
+                    Map.of(
+                        Range.closed(0, 1),
+                        taskEntity -> taskEntity.toBuilder().virtualQueue(VirtualQueue.PARKED).build(),
+                        Range.closed(1, 2),
+                        taskEntity -> taskEntity.toBuilder().virtualQueue(VirtualQueue.READY).build()
+                    )
+                ),
+                TaskPopulateAndVerify.RangePatcher.of(
+                    Range.closed(8, 10),
+                    Map.of(
+                        Range.closed(0, 1),
+                        taskEntity -> taskRepository.saveOrUpdate(taskEntity.toBuilder()
+                                .virtualQueue(VirtualQueue.DELETED) //change in DB - emulate parallel planner
+                                .build())
+                            .toBuilder()
+                            .virtualQueue(VirtualQueue.PARKED) //desired to move in current planner
+                            .build(),
+                        Range.closed(1, 2),
+                        taskEntity -> taskRepository.saveOrUpdate(taskEntity.toBuilder()
+                                .virtualQueue(VirtualQueue.DELETED) //change in DB - emulate parallel planner
+                                .build())
+                            .toBuilder()
+                            .virtualQueue(VirtualQueue.READY) //desired to move in current planner
+                            .build()
+                    )
+                )
             )
-            .map(idVersionMapper::mapToIdVersionWithVirtualQueue);
-        var shouldMovedToParkedIdVersion = parkedTaskEntities.stream()
-            .skip(4)
-            .limit(4)
-            .map(taskEntity -> taskEntity.toBuilder()
-                .virtualQueue(VirtualQueue.PARKED)
-                .build()
-            )
-            .map(idVersionMapper::mapToIdVersionWithVirtualQueue);
-        var shouldNotMovedIdVersions = parkedTaskEntities.stream()
-            .skip(8)
-            .map(taskEntity -> taskEntity.toBuilder()
-                .version(taskEntity.getVersion() + 1)
-                .virtualQueue(VirtualQueue.READY)
-                .build()
-            )
-            .map(idVersionMapper::mapToIdVersionWithVirtualQueue);
-        var newToReadyAndParkedRequest = Stream.concat(
-            Stream.concat(
-                shouldMovedToReadyIdVersion,
-                shouldMovedToParkedIdVersion
-            ),
-            shouldNotMovedIdVersions
-        ).toList();
+        );
+        var newToReadyAndParkedRequest = patchedTaskEntities.stream()
+            .map(taskMapper::mapToShort)
+            .toList();
 
         //do
         var movedShortTaskEntities = repository.moveNewToReadyAndParked(newToReadyAndParkedRequest);
@@ -285,7 +317,9 @@ class VirtualQueueManagerPlannerRepositoryTest extends BaseRepositoryTest {
             .populationSpecRange(Range.closedOpen(0, 4)) //range of groups
             .expectedVirtualQueueByRange(Map.of(
                 Range.closedOpen(0, 1), //rage on tasks in each group
-                TaskPopulateAndVerify.ExpectedVirtualQueue.moved(VirtualQueue.READY)
+                TaskPopulateAndVerify.ExpectedVirtualQueue.moved(VirtualQueue.READY),
+                Range.closedOpen(1, 2), //rage on tasks in each group
+                TaskPopulateAndVerify.ExpectedVirtualQueue.moved(VirtualQueue.PARKED)
             ))
             .build();
         taskPopulateAndVerify.verifyVirtualQueue(movedToReadyVerifyCtx);
@@ -294,7 +328,9 @@ class VirtualQueueManagerPlannerRepositoryTest extends BaseRepositoryTest {
             .populationSpecRange(Range.closedOpen(4, 8)) //range of groups
             .expectedVirtualQueueByRange(Map.of(
                 Range.closedOpen(0, 1), //rage on tasks in each group
-                TaskPopulateAndVerify.ExpectedVirtualQueue.moved(VirtualQueue.PARKED)
+                TaskPopulateAndVerify.ExpectedVirtualQueue.moved(VirtualQueue.PARKED),
+                Range.closedOpen(1, 2), //rage on tasks in each group
+                TaskPopulateAndVerify.ExpectedVirtualQueue.moved(VirtualQueue.READY)
             ))
             .build();
         taskPopulateAndVerify.verifyVirtualQueue(movedToParkedVerifyCtx);
@@ -302,8 +338,8 @@ class VirtualQueueManagerPlannerRepositoryTest extends BaseRepositoryTest {
         var stillNewVerifyCtx = baseVerifyCtx.toBuilder()
             .populationSpecRange(Range.closedOpen(8, 10)) //range of groups
             .expectedVirtualQueueByRange(Map.of(
-                Range.closedOpen(0, 1), //rage on tasks in each group
-                TaskPopulateAndVerify.ExpectedVirtualQueue.untouched(VirtualQueue.NEW)
+                Range.closedOpen(0, 2), //rage on tasks in each group
+                TaskPopulateAndVerify.ExpectedVirtualQueue.untouched(VirtualQueue.DELETED)
             ))
             .build();
         taskPopulateAndVerify.verifyVirtualQueue(stillNewVerifyCtx);
@@ -421,35 +457,51 @@ class VirtualQueueManagerPlannerRepositoryTest extends BaseRepositoryTest {
         taskPopulateAndVerify.verifyVirtualQueue(movedWithSameWorkflowIdToReadyVerifyCtx);
     }
 
+    @SneakyThrows
     @Test
     void shouldMoveParkedToReady() {
         //when
-        setFixedTime(1_000);
-        //total=10 affinityGroups
         var populationSpecs = taskPopulateAndVerify.makePopulationSpec(ImmutableMap.of(
-                Range.closedOpen(0, 10), TaskPopulateAndVerify.GenerationSpec.one()
+                Range.closedOpen(0, 10), TaskPopulateAndVerify.GenerationSpec.withFixedWorkflow(2, LocalDateTime.now(clock))
             )
         );
-        var parkedTaskEntities = taskPopulateAndVerify.populate(0, 10, VirtualQueue.PARKED, populationSpecs);
+        var parkedTaskEntities = taskPopulateAndVerify.populate(0, 20, VirtualQueue.PARKED, populationSpecs);
 
-        var shouldMovedIdVersions = parkedTaskEntities.stream()
-            .map(idVersionMapper::mapToIdVersion);
-        var concurrentMovedEntities = parkedTaskEntities.stream()
-            .skip(5)
-            .map(taskEntity -> taskEntity.toBuilder()
-                .virtualQueue(VirtualQueue.DELETED)
-                .build()
+        var patchedTaskEntities = taskPopulateAndVerify.patchNotSave(
+            parkedTaskEntities,
+            10,
+            ImmutableList.of(
+                TaskPopulateAndVerify.RangePatcher.of(
+                    Range.closed(0, 5),
+                    Map.of(
+                        Range.closed(0, 2),
+                        taskEntity -> taskEntity.toBuilder().virtualQueue(VirtualQueue.READY).build()
+                    )
+                ),
+                TaskPopulateAndVerify.RangePatcher.of(
+                    Range.closed(5, 10),
+                    Map.of(
+                        Range.closed(0, 1),
+                        taskEntity -> taskRepository.saveOrUpdate(taskEntity.toBuilder()
+                                .virtualQueue(VirtualQueue.READY) //change in DB - emulate parallel planner
+                                .build()
+                            )
+                            .toBuilder()
+                            .virtualQueue(VirtualQueue.READY) //desired to move in current planner
+                            .build(),
+                        Range.closed(1, 2),
+                        taskEntity -> taskEntity.toBuilder().virtualQueue(VirtualQueue.READY).build()
+                    )
+                )
             )
-            .toList();
-        concurrentMovedEntities.forEach(taskRepository::saveOrUpdate);
-        var shouldNotMovedIdVersions = concurrentMovedEntities.stream()
-            .map(idVersionMapper::mapToIdVersion);
-        var parkedToReadyRequest = Stream.concat(shouldMovedIdVersions, shouldNotMovedIdVersions).toList();
+        );
 
-        setFixedTime(2_000);
+        var idVersionWithAffinityEntities = patchedTaskEntities.stream()
+            .map(idVersionMapper::map)
+            .toList();
 
         //do
-        var movedShortTaskEntities = repository.moveParkedToReady(parkedToReadyRequest);
+        var movedShortTaskEntities = repository.moveParkedToReady(idVersionWithAffinityEntities);
 
         //verify
         TaskPopulateAndVerify.VerifyVirtualQueueContext baseVerifyCtx = TaskPopulateAndVerify.VerifyVirtualQueueContext.builder()
@@ -461,7 +513,7 @@ class VirtualQueueManagerPlannerRepositoryTest extends BaseRepositoryTest {
         TaskPopulateAndVerify.VerifyVirtualQueueContext movedVerifyCtx = baseVerifyCtx.toBuilder()
             .populationSpecRange(Range.closedOpen(0, 5)) //range of groups
             .expectedVirtualQueueByRange(Map.of(
-                Range.closedOpen(0, 1), //rage on tasks in each group
+                Range.closedOpen(0, 2), //rage on tasks in each group
                 TaskPopulateAndVerify.ExpectedVirtualQueue.moved(VirtualQueue.READY)
             ))
             .build();
@@ -471,10 +523,45 @@ class VirtualQueueManagerPlannerRepositoryTest extends BaseRepositoryTest {
             .populationSpecRange(Range.closedOpen(5, 10)) //range of groups
             .expectedVirtualQueueByRange(Map.of(
                 Range.closedOpen(0, 1), //rage on tasks in each group
-                TaskPopulateAndVerify.ExpectedVirtualQueue.untouched(VirtualQueue.DELETED)
+                TaskPopulateAndVerify.ExpectedVirtualQueue.untouched(VirtualQueue.READY),
+                Range.closedOpen(1, 2), //rage on tasks in each group
+                TaskPopulateAndVerify.ExpectedVirtualQueue.untouched(VirtualQueue.PARKED)
             ))
             .build();
         taskPopulateAndVerify.verifyVirtualQueue(stillParkedVerifyCtx);
+    }
+
+    @SneakyThrows
+    @Test
+    void shouldDeleteByIdVersion() {
+        //when
+        var taskEntity1 = taskRepository.saveOrUpdate(createTaskEntity());
+        var taskEntity2 = taskRepository.saveOrUpdate(createTaskEntity());
+        var taskEntity3 = taskRepository.saveOrUpdate(createTaskEntity());
+        var taskEntityToLock = taskRepository.saveOrUpdate(createTaskEntity());
+
+        transactionLocker = new TransactionLocker(
+            platformTransactionManager,
+            () -> taskRepository.saveOrUpdate(taskEntityToLock.toBuilder().deletedAt(null).build())
+        );
+
+        transactionLocker.runAndLock();
+
+        //do
+        repository.deleteByIdVersion(List.of(
+            IdVersionEntity.builder().id(taskEntity1.getId()).version(taskEntity1.getVersion()).build(),
+            IdVersionEntity.builder().id(taskEntity2.getId()).version(taskEntity2.getVersion() + 1).build(),
+            IdVersionEntity.builder().id(UUID.randomUUID()).version(taskEntity1.getVersion()).build(),
+            IdVersionEntity.builder().id(taskEntityToLock.getId()).version(taskEntityToLock.getVersion()).build()
+        ));
+        transactionLocker.unlock();
+        transactionLocker = null;
+
+        //verify
+        assertThat(taskExtendedRepository.find(taskEntity1.getId())).isEmpty();
+        assertThat(taskExtendedRepository.find(taskEntity2.getId())).isNotEmpty();
+        assertThat(taskExtendedRepository.find(taskEntity3.getId())).isNotEmpty();
+        assertThat(taskExtendedRepository.find(taskEntityToLock.getId())).isNotEmpty();
     }
 
     private Set<AffinityGroupStat> toAffinityGroupStat(List<TaskPopulateAndVerify.PopulationSpec> affinityGroupAndAffinities, int limit) {

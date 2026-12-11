@@ -24,6 +24,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 
 import static org.awaitility.Awaitility.await;
 
@@ -67,9 +68,11 @@ public class DistributedTaskTestUtilImpl implements DistributedTaskTestUtil {
         );
 
         log.info("reinitAndWait(): begin");
-        Set<TaskId> activeTaskIds = cancelTasks(attemptsToCancel, excludeList);
-        waitForTasksCompletion(activeTaskIds, attemptsToCancel, duration);
-        doPostProcessing(excludeList, duration);
+        if (!isIdle(excludeList)) {
+            Set<TaskId> activeTaskIds = cancelTasks(attemptsToCancel, excludeList);
+            waitForTasksCompletion(activeTaskIds, attemptsToCancel, duration);
+            doPostProcessing(excludeList, duration);
+        }
         log.info("reinitAndWait(): end");
     }
 
@@ -131,6 +134,26 @@ public class DistributedTaskTestUtilImpl implements DistributedTaskTestUtil {
             .toList();
     }
 
+    private boolean hasNoActiveTasks(Set<String> excludedTaskNames) {
+        return workerManager.getCurrentActiveTaskIds().stream()
+            .allMatch(taskId -> Objects.requireNonNull(excludedTaskNames).contains(taskId.getTaskName()));
+    }
+
+    private boolean hasNoQueuedTasks(Set<String> excludedTaskNames) {
+        return StreamSupport.stream(taskRepository.findAll().spliterator(), false)
+            .allMatch(task -> Objects.requireNonNull(excludedTaskNames).contains(task.getTaskName()));
+    }
+
+    private boolean isIdle(List<TaskDef<?>> excludeList) {
+        Set<String> excludedTaskNames = excludeList.stream()
+            .map(TaskDef::getTaskName)
+            .collect(Collectors.toSet());
+
+        return hasNoActiveTasks(excludedTaskNames)
+            && hasNoQueuedTasks(excludedTaskNames)
+            && dltRepository.count() == 0;
+    }
+
     private void doPostProcessing(List<TaskDef<?>> excludeList, Duration duration) {
         var excludeTaskNames = excludeList.stream()
             .map(TaskDef::getTaskName)
@@ -138,17 +161,16 @@ public class DistributedTaskTestUtilImpl implements DistributedTaskTestUtil {
 
         await("rest active tasks in worker manager")
             .atMost(duration)
-            .pollDelay(Duration.ofMillis(50))
-            .until(() -> workerManager.getCurrentActiveTaskIds().stream()
-                .allMatch(taskId -> excludeTaskNames.contains(taskId.getTaskName()))
-            );
+            .pollDelay(Duration.ofMillis(10))
+            .pollInSameThread()
+            .until(() -> hasNoActiveTasks(excludeTaskNames));
 
         await("all tasks in deleted queue are completed")
             .atMost(duration)
-            .pollDelay(Duration.ofMillis(50))
-            .until(() -> Lists.newArrayList(taskRepository.findAll()).stream().filter(Objects::nonNull)
-                .allMatch(taskEntity -> excludeTaskNames.contains(taskEntity.getTaskName()))
-            );
+            .pollDelay(Duration.ofMillis(10))
+            .pollInSameThread()
+            .until(() -> hasNoQueuedTasks(excludeTaskNames));
+
         dltRepository.deleteAll();
     }
 }

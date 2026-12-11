@@ -252,7 +252,7 @@ public class WorkerManagerImpl implements WorkerManager, DistributedTaskServiceL
             .collect(Collectors.toList());
         // in order to decrease loading to postgresql
         if (!unknownShortTasks.isEmpty()) {
-            taskRepository.updateAll(unknownShortTasks);
+            taskRepository.updateWorker(unknownShortTasks);
         }
     }
 

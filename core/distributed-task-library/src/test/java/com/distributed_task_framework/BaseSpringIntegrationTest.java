@@ -28,6 +28,7 @@ import com.distributed_task_framework.persistence.repository.TestBusinessObjectR
 import com.distributed_task_framework.service.TaskSerializer;
 import com.distributed_task_framework.service.internal.ClusterProvider;
 import com.distributed_task_framework.service.internal.InternalTaskCommandService;
+import com.distributed_task_framework.service.internal.PartitionTracker;
 import com.distributed_task_framework.service.internal.TaskRegistryService;
 import com.distributed_task_framework.service.internal.WorkerContextManager;
 import com.distributed_task_framework.settings.CommonSettings;
@@ -94,15 +95,13 @@ import static org.awaitility.Awaitility.await;
 @FieldDefaults(level = AccessLevel.PROTECTED)
 public abstract class BaseSpringIntegrationTest {
 
-    protected static final Comparator<LocalDateTime> LOCAL_DATE_TIME_COMPARATOR_TO_SECONDS = Comparator.comparing(a -> a.truncatedTo(ChronoUnit.SECONDS));
-
     @Autowired
     TestClock clock;
     @Autowired
     CommonSettings commonSettings;
     @Autowired
     NodeStateRepository nodeStateRepository;
-    @Autowired
+    @SpyBean
     TaskRepository taskRepository;
     @Autowired
     RegisteredTaskRepository registeredTaskRepository;
@@ -138,6 +137,8 @@ public abstract class BaseSpringIntegrationTest {
     IdVersionMapper idVersionMapper;
     @Autowired
     PartitionMapper partitionMapper;
+    @Autowired
+    PartitionTracker partitionTracker;
     @SpyBean
     WorkerContextManager workerContextManager;
     @Autowired
@@ -374,6 +375,31 @@ public abstract class BaseSpringIntegrationTest {
                 "has to be deleted"
             )
         );
+    }
+
+    protected void verifyNotExistsPartitionByTask(Collection<TaskEntity> taskEntities) {
+        var partitionFromTasks = taskEntities.stream()
+            .map(taskMapper::mapToPartition)
+            .collect(Collectors.toSet());
+
+        assertThat(
+            partitionTracker.getAll().stream()
+                .noneMatch(partitionFromTasks::contains)
+        ).isTrue();
+    }
+
+    protected void verifyTasksAreHardDeleted(Collection<TaskEntity> taskEntities) {
+        assertThat(
+            taskEntities.stream()
+                .noneMatch(taskEntity -> taskRepository.findById(taskEntity.getId()).isPresent())
+        ).isTrue();
+    }
+
+    protected void verifyTaskExists(Collection<TaskEntity> taskEntities) {
+        assertThat(
+            taskEntities.stream()
+                .allMatch(taskEntity -> taskRepository.findById(taskEntity.getId()).isPresent())
+        ).isTrue();
     }
 
     @TestConfiguration

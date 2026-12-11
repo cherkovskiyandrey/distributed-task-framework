@@ -29,15 +29,15 @@ public interface VirtualQueueManagerPlannerRepository {
     Set<AffinityGroupStat> affinityGroupInNewVirtualQueueStat(Set<AffinityGroupWrapper> knownAffinityGroups,
                                                               int affinityGroupLimit);
 
-    List<IdVersionWithVirtualQueue> getTasksFromNew(Set<AffinityGroupStat> affinityGroupStats);
+    List<ShortTaskEntity> getTasksFromNew(Set<AffinityGroupStat> affinityGroupStats);
 
-    List<ShortTaskEntity> moveNewToReadyAndParked(List<IdVersionWithVirtualQueue> idVersionWithVirtualQueues);
+    List<ShortTaskEntity> moveNewToReadyAndParked(List<ShortTaskEntity> shortTaskEntities);
 
     Set<IdVersionWithAffinityEntity> readyToHardDelete(int batchSize);
 
-    List<IdVersionEntity> readyToMoveFromParkedToReady(Collection<AffinityGroupAndAffinity> affinityGroupAndAffinities);
+    Set<IdVersionWithAffinityEntity> readyToMoveFromParkedToReady(Collection<AffinityGroupAndAffinity> affinityGroupAndAffinities);
 
-    List<ShortTaskEntity> moveParkedToReady(Collection<IdVersionEntity> idVersionEntities);
+    List<ShortTaskEntity> moveParkedToReady(Collection<IdVersionWithAffinityEntity> idVersionWithAffinityEntities);
 
     @VisibleForTesting
     int countOfTasksInVirtualQueue(VirtualQueue virtualQueue);
@@ -54,4 +54,6 @@ public interface VirtualQueueManagerPlannerRepository {
      * @throws BatchUpdateException
      */
     void softDeleteAll(Collection<TaskEntity> taskEntities);
+
+    Collection<IdVersionEntity> deleteByIdVersion(Collection<IdVersionEntity> taskIdVersions);
 }

@@ -1,14 +1,12 @@
 package com.distributed_task_framework.persistence.repository.jdbc;
 
 import com.distributed_task_framework.exception.OptimisticLockException;
-import com.distributed_task_framework.persistence.entity.IdVersionEntity;
-import com.distributed_task_framework.persistence.entity.ShortTaskEntity;
 import com.distributed_task_framework.persistence.entity.TaskEntity;
 import com.distributed_task_framework.persistence.entity.TaskIdEntity;
 import com.distributed_task_framework.persistence.repository.TaskExtendedRepository;
-import com.distributed_task_framework.utils.PgComparatorUtils;
 import com.distributed_task_framework.utils.DtfJdbcInfrastructure;
 import com.distributed_task_framework.utils.JdbcTools;
+import com.distributed_task_framework.utils.PgComparatorUtils;
 import com.distributed_task_framework.utils.SqlParameters;
 import com.google.common.collect.Sets;
 import lombok.AccessLevel;
@@ -173,34 +171,6 @@ public class TaskExtendedRepositoryImpl implements TaskExtendedRepository {
 
 
     //language=postgresql
-    private static final String UPDATE_TASKS_WITH_VERSION = """
-        UPDATE _____dtf_tasks
-        SET
-            version = :version,
-            assigned_worker = :assignedWorker::uuid,
-            last_assigned_date_utc = :lastAssignedDateUtc
-        WHERE
-        (
-            _____dtf_tasks.id = :id::uuid
-            AND _____dtf_tasks.version = :expectedVersion
-        )
-        """;
-
-    //SUPPOSED USED INDEXES: _____dtf_tasks_pkey
-    @Override
-    public void updateAll(Collection<ShortTaskEntity> plannedTasks) {
-        plannedTasks = PgComparatorUtils.sortShortTaskEntities(plannedTasks);
-        plannedTasks = plannedTasks.stream().map(this::prepareToUpdate).toList();
-        var batchArgs = plannedTasks.stream().map(this::toSqlParameterSource).toArray(MapSqlParameterSource[]::new);
-        namedParameterJdbcTemplate.batchUpdate(UPDATE_TASKS_WITH_VERSION, batchArgs);
-    }
-
-    private ShortTaskEntity prepareToUpdate(ShortTaskEntity plannedTask) {
-        return plannedTask.toBuilder()
-            .version(plannedTask.getVersion() + 1)
-            .build();
-    }
-
     private static final String SELECT_ALL_BY_TASK_NAME = """
         SELECT * FROM _____dtf_tasks
         WHERE
@@ -338,39 +308,6 @@ public class TaskExtendedRepositoryImpl implements TaskExtendedRepository {
         ).stream().toList();
     }
 
-
-    //language=postgresql
-    private static final String DELETE_BY_IDS_VERSIONS = """
-        WITH to_delete AS (
-            SELECT dt.id
-            FROM _____dtf_tasks dt
-            JOIN UNNEST(:id::uuid[], :version::int[]) AS tmp(id, version)
-            ON dt.id = tmp.id AND dt.version = tmp.version
-            ORDER BY dt.id
-            FOR UPDATE
-        )
-        DELETE FROM _____dtf_tasks dt
-        USING to_delete td
-        WHERE dt.id = td.id
-        RETURNING dt.id, dt.version
-        """;
-
-    //SUPPOSED USED INDEXES: _____dtf_tasks_pkey
-    @Override
-    public Collection<IdVersionEntity> deleteByIdVersion(Collection<IdVersionEntity> taskIdVersions) {
-        var taskIds = taskIdVersions.stream().map(IdVersionEntity::getId).toList();
-        var taskVersions = taskIdVersions.stream().map(IdVersionEntity::getVersion).toList();
-        return Sets.newHashSet(namedParameterJdbcTemplate.query(
-                DELETE_BY_IDS_VERSIONS,
-                SqlParameters.of(
-                    TaskEntity.Fields.id, JdbcTools.UUIDsToStringArray(taskIds), Types.ARRAY,
-                    TaskEntity.Fields.version, JdbcTools.toLongArray(taskVersions), Types.ARRAY
-                ),
-                IdVersionEntity.ID_VERSION_ROW_MAPPER
-            )
-        );
-    }
-
     private MapSqlParameterSource toSqlParameterSource(TaskEntity taskEntity) {
         var parameterSource = new MapSqlParameterSource();
 
@@ -394,18 +331,6 @@ public class TaskExtendedRepositoryImpl implements TaskExtendedRepository {
         parameterSource.addValue(TaskEntity.Fields.messageBytes, taskEntity.getMessageBytes(), Types.BINARY);
         parameterSource.addValue(TaskEntity.Fields.failures, taskEntity.getFailures(), Types.INTEGER);
         parameterSource.addValue("expectedVersion", taskEntity.getVersion() - 1, Types.BIGINT);
-
-        return parameterSource;
-    }
-
-    private MapSqlParameterSource toSqlParameterSource(ShortTaskEntity shortTaskEntity) {
-        var parameterSource = new MapSqlParameterSource();
-
-        parameterSource.addValue(ShortTaskEntity.Fields.id, JdbcTools.asNullableString(shortTaskEntity.getId()), Types.VARCHAR);
-        parameterSource.addValue(ShortTaskEntity.Fields.version, shortTaskEntity.getVersion(), Types.BIGINT);
-        parameterSource.addValue(ShortTaskEntity.Fields.assignedWorker, JdbcTools.asNullableString(shortTaskEntity.getAssignedWorker()), Types.VARCHAR);
-        parameterSource.addValue(ShortTaskEntity.Fields.lastAssignedDateUtc, shortTaskEntity.getLastAssignedDateUtc(), Types.TIMESTAMP);
-        parameterSource.addValue("expectedVersion", shortTaskEntity.getVersion() - 1, Types.BIGINT);
 
         return parameterSource;
     }
