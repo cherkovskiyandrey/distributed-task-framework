@@ -201,13 +201,18 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
         taskPopulateAndVerify.populate(0, 5, VirtualQueue.READY, populationSpecs);
         var newTaskEntities = taskPopulateAndVerify.populate(0, 20, VirtualQueue.NEW, populationSpecs);
 
-        var taskEntityToLock = newTaskEntities.stream().skip(5).limit(1).findFirst().orElseThrow();
-        var taskEntityToAffected = newTaskEntities.stream().skip(10 + 5).limit(1).findFirst().orElseThrow();
-        var affectedTaskEntities = Set.of(taskEntityToLock, taskEntityToAffected);
+        var taskEntityToParkedToLock = newTaskEntities.stream().limit(1).findFirst().orElseThrow();
+
+        var taskEntityToReadyToLock = newTaskEntities.stream().skip(5).limit(1).findFirst().orElseThrow();
+        var taskEntityToReadyToAffected = newTaskEntities.stream().skip(10 + 5).limit(1).findFirst().orElseThrow();
+        var affectedTaskEntitiesToReady = Set.of(taskEntityToReadyToLock, taskEntityToReadyToAffected);
 
         transactionLocker = new TransactionLocker(
             transactionManager,
-            () -> taskRepository.cancel(taskEntityToLock.getId())
+            () -> {
+                taskRepository.cancel(taskEntityToParkedToLock.getId());
+                taskRepository.cancel(taskEntityToReadyToLock.getId());
+            }
         );
 
         transactionLocker.runAndLock();
@@ -216,8 +221,19 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
         plannerService.processInLoop();
 
         //verify
+        var stillInNewVerifyCtx = TaskPopulateAndVerify.VerifyVirtualQueueContext.builder()
+            .populationSpecRange(Range.closedOpen(0, 1))
+            .expectedVirtualQueueByRange(Map.of(
+                Range.closedOpen(0, 2),
+                TaskPopulateAndVerify.ExpectedVirtualQueue.untouched(VirtualQueue.NEW)
+            ))
+            .populationSpecs(populationSpecs)
+            .affectedTaskEntities(newTaskEntities)
+            .build();
+        taskPopulateAndVerify.verifyVirtualQueue(stillInNewVerifyCtx);
+
         var newToParkedVerifyCtx = TaskPopulateAndVerify.VerifyVirtualQueueContext.builder()
-            .populationSpecRange(Range.closedOpen(0, 5))
+            .populationSpecRange(Range.closedOpen(1, 5))
             .expectedVirtualQueueByRange(Map.of(
                 Range.closedOpen(0, 2),
                 TaskPopulateAndVerify.ExpectedVirtualQueue.in(VirtualQueue.PARKED)
@@ -227,7 +243,7 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
             .build();
         taskPopulateAndVerify.verifyVirtualQueue(newToParkedVerifyCtx);
 
-        var stillInNewVerifyCtx = TaskPopulateAndVerify.VerifyVirtualQueueContext.builder()
+        stillInNewVerifyCtx = TaskPopulateAndVerify.VerifyVirtualQueueContext.builder()
             .populationSpecRange(Range.closedOpen(5, 6))
             .expectedVirtualQueueByRange(Map.of(
                 Range.closedOpen(0, 2),
@@ -249,7 +265,7 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
             .build();
         taskPopulateAndVerify.verifyVirtualQueue(newToReadyVerifyCtx);
 
-        verifyNotExistsPartitionByTask(affectedTaskEntities);
+        verifyNotExistsPartitionByTask(affectedTaskEntitiesToReady);
     }
 
     @SneakyThrows

@@ -326,13 +326,26 @@ public class VirtualQueueManagerPlannerRepositoryImpl implements VirtualQueueMan
         -- NEW:(T(afg1+af1, wf1, v1), T(afg1+af1, wf2, v1)) ===TASKS_FROM_NEW_SELECT===> 
         -- (T(afg1+af1, wf1, v1)->READY, T(afg1+af1, wf2, v1)->PARKED)
         -- ===CANCEL/JOIN_PLANNER===> NEW:(T(afg1+af1, wf1, v2), T(afg1+af1, wf2, v1))
-        -- ===MOVE_NEW_TO_READY_AND_PARKED===> detect T(afg1+af1, wf1, v2) and T(afg1+af1, wf2, v1) and skip in current tick    
+        -- ===MOVE_NEW_TO_READY_AND_PARKED===> detect T(afg1+af1, wf1, v2) and T(afg1+af1, wf2, v1) and skip in current tick
+        -- OR
+        -- T0(afg1+af1, wf0, v1) and NEW:(T1(afg1+af1, wf1, v1), T2(afg1+af1, wf1, v1, join(T1))) ===TASKS_FROM_NEW_SELECT===>
+        -- T1(afg1+af1, wf1, v1)->PARKED, T2(afg1+af1, wf1, v1, join(T1))->PARKED
+        -- ===CANCEL===> T1(afg1+af1, wf1, v2)
+        -- ===MOVE_NEW_TO_READY_AND_PARKED===> detect T1(afg1+af1, wf1, v2) and skip T1 and T2
+        -- otherwise can be case: 
+        --                        - T1(afg1+af1, wf1, v2) skipped and in NEW
+        --                        - T2(afg1+af1, wf1, v1, join(T1)) moved to PARKED
+        -- next T0(afg1+af1, wf0, v1) ======WorkerManager=========> DELETED
+        -- T2(afg1+af1, wf1, v1, join(T1)) ==== processDeletedQueue ===> READY
+        -- deadlock: 
+        --           - T2(afg1+af1, wf1, v1, join(T1), READY) --wait for--> T1(afg1+af1, wf1, v2, NEW->PARKED)
+        --           - T1(afg1+af1, wf1, v2, PARKED) --wait for--> T2(afg1+af1, wf1, v1, join(T1), READY)     
         broken_pairs AS (
             SELECT DISTINCT c.affinity_group, c.affinity
             FROM to_update c
-            WHERE c.target_virtual_queue = 'READY'::_____dtf_virtual_queue_type
-              AND c.affinity IS NOT NULL
-              AND c.id NOT IN (SELECT id FROM locked)
+            WHERE 
+                c.affinity IS NOT NULL 
+                AND c.id NOT IN (SELECT id FROM locked)
         )
         UPDATE _____dtf_tasks d
         SET virtual_queue = l.target_virtual_queue,
