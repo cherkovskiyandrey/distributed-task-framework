@@ -11,6 +11,7 @@ import com.distributed_task_framework.persistence.repository.TaskExtendedReposit
 import com.distributed_task_framework.service.internal.DistributedTaskMetricHelper;
 import com.distributed_task_framework.service.internal.PlannerStateRegistry;
 import com.distributed_task_framework.service.internal.WorkerManager;
+import com.distributed_task_framework.settings.CommonSettings;
 import com.distributed_task_framework.utils.ExecutorUtils;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
@@ -69,7 +70,11 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
     public void init() {
         super.init();
         executorService = Executors.newSingleThreadExecutor();
-        plannerService = Mockito.spy(new VirtualQueueManagerPlannerImpl(
+        plannerService = createPlanner(commonSettings);
+    }
+
+    private VirtualQueueManagerPlannerImpl createPlanner(CommonSettings commonSettings) {
+        return Mockito.spy(new VirtualQueueManagerPlannerImpl(
             commonSettings,
             plannerRepository,
             transactionManager,
@@ -341,6 +346,104 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
         taskPopulateAndVerify.verifyVirtualQueue(stillInDeletedByLockVerifyCtx);
 
         verifyNotExistsPartitionByTask(affectedTaskEntities);
+        verifyTasksAreHardDeleted(taskEntitiesToHardRemoved);
+    }
+
+
+    @SneakyThrows
+    @Test
+    void shouldNotGotStackWithLockedTaskInParkedWhenProcessDeletedQueue() {
+        //when
+        var populationSpecs = taskPopulateAndVerify.makePopulationSpec(ImmutableMap.of(
+                Range.closedOpen(0, 2), TaskPopulateAndVerify.GenerationSpec.withFixedWorkflow(2, LocalDateTime.now(clock))
+            )
+        );
+        var parkedTaskEntities = taskPopulateAndVerify.populate(0, 2, VirtualQueue.PARKED, populationSpecs);
+        var deletedTaskEntities = taskPopulateAndVerify.populate(0, 2, VirtualQueue.DELETED, populationSpecs);
+
+        var taskEntityToLock = parkedTaskEntities.stream().limit(1).findFirst().orElseThrow();
+        var taskEntitiesToHardRemoved = deletedTaskEntities.stream().skip(1).toList();
+
+        plannerService = createPlanner(commonSettings.toBuilder()
+            .plannerSettings(commonSettings.getPlannerSettings().toBuilder()
+                .deletedBatchSize(1)
+                .cyclesToSkipForConflictedTasks(1)
+                .build()
+            )
+            .build()
+        );
+
+        transactionLocker = new TransactionLocker(
+            transactionManager,
+            () -> taskRepository.cancel(taskEntityToLock.getId())
+        );
+
+        transactionLocker.runAndLock();
+
+        //do
+        plannerService.processInLoop();
+
+        //versify
+        var stillInParkedVerifyCtx = TaskPopulateAndVerify.VerifyVirtualQueueContext.builder()
+            .populationSpecRange(Range.closedOpen(0, 2))
+            .expectedVirtualQueueByRange(Map.of(
+                Range.closedOpen(0, 1),
+                TaskPopulateAndVerify.ExpectedVirtualQueue.untouched(VirtualQueue.PARKED)
+            ))
+            .populationSpecs(populationSpecs)
+            .affectedTaskEntities(parkedTaskEntities)
+            .build();
+        taskPopulateAndVerify.verifyVirtualQueue(stillInParkedVerifyCtx);
+
+        var stillInDeletedVerifyCtx = TaskPopulateAndVerify.VerifyVirtualQueueContext.builder()
+            .populationSpecRange(Range.closedOpen(0, 2))
+            .expectedVirtualQueueByRange(Map.of(
+                Range.closedOpen(0, 1),
+                TaskPopulateAndVerify.ExpectedVirtualQueue.untouched(VirtualQueue.DELETED)
+            ))
+            .populationSpecs(populationSpecs)
+            .affectedTaskEntities(deletedTaskEntities)
+            .build();
+        taskPopulateAndVerify.verifyVirtualQueue(stillInDeletedVerifyCtx);
+
+        //do
+        plannerService.processInLoop();
+
+        //versify
+        stillInParkedVerifyCtx = TaskPopulateAndVerify.VerifyVirtualQueueContext.builder()
+            .populationSpecRange(Range.closedOpen(0, 1))
+            .expectedVirtualQueueByRange(Map.of(
+                Range.closedOpen(0, 1),
+                TaskPopulateAndVerify.ExpectedVirtualQueue.untouched(VirtualQueue.PARKED)
+            ))
+            .populationSpecs(populationSpecs)
+            .affectedTaskEntities(parkedTaskEntities)
+            .build();
+        taskPopulateAndVerify.verifyVirtualQueue(stillInParkedVerifyCtx);
+
+        var parkedToReadyVerifyCtx = TaskPopulateAndVerify.VerifyVirtualQueueContext.builder()
+            .populationSpecRange(Range.closedOpen(1, 2))
+            .expectedVirtualQueueByRange(Map.of(
+                Range.closedOpen(0, 1),
+                TaskPopulateAndVerify.ExpectedVirtualQueue.in(VirtualQueue.READY)
+            ))
+            .populationSpecs(populationSpecs)
+            .affectedTaskEntities(parkedTaskEntities)
+            .build();
+        taskPopulateAndVerify.verifyVirtualQueue(parkedToReadyVerifyCtx);
+
+        var stillInDeletedByLockVerifyCtx = TaskPopulateAndVerify.VerifyVirtualQueueContext.builder()
+            .populationSpecRange(Range.closedOpen(0, 1))
+            .expectedVirtualQueueByRange(Map.of(
+                Range.closedOpen(0, 1),
+                TaskPopulateAndVerify.ExpectedVirtualQueue.untouched(VirtualQueue.DELETED)
+            ))
+            .populationSpecs(populationSpecs)
+            .affectedTaskEntities(deletedTaskEntities)
+            .build();
+        taskPopulateAndVerify.verifyVirtualQueue(stillInDeletedByLockVerifyCtx);
+
+        verifyNotExistsPartitionByTask(List.of(taskEntityToLock));
         verifyTasksAreHardDeleted(taskEntitiesToHardRemoved);
     }
 

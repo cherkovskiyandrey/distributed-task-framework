@@ -68,6 +68,7 @@ public class CommonSettings {
             .batchSize(1000)
             .newBatchSize(300)
             .deletedBatchSize(300)
+            .cyclesToSkipForConflictedTasks(2)
             .pollingDelay(ImmutableRangeMap.<Integer, Integer>builder()
                 .put(Range.openClosed(-1, 0), 1000)
                 .put(Range.openClosed(0, 100), 500)
@@ -155,6 +156,12 @@ public class CommonSettings {
          * Batch size to handle tasks from DELETED virtual queue.
          */
         Integer deletedBatchSize;
+        /**
+         * Number of planner cycles to skip for task which in conflicted case with other task in any reasons:
+         * - commons affinity-group and affinity
+         * - opt lock
+         */
+        Integer cyclesToSkipForConflictedTasks;
         /**
          * Time overlap is used in order to scan affinity groups from NEW virtual queue.
          */

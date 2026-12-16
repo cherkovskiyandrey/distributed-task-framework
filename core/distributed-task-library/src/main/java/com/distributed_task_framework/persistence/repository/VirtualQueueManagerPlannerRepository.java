@@ -7,7 +7,6 @@ import com.distributed_task_framework.model.AffinityGroupWrapper;
 import com.distributed_task_framework.persistence.entity.IdVersionEntity;
 import com.distributed_task_framework.exception.OptimisticLockException;
 import com.distributed_task_framework.persistence.entity.IdVersionWithAffinityEntity;
-import com.distributed_task_framework.persistence.entity.IdVersionWithVirtualQueue;
 import com.distributed_task_framework.persistence.entity.ShortTaskEntity;
 import com.distributed_task_framework.persistence.entity.TaskEntity;
 import com.distributed_task_framework.persistence.entity.VirtualQueue;
@@ -19,6 +18,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 public interface VirtualQueueManagerPlannerRepository {
 
@@ -33,7 +33,7 @@ public interface VirtualQueueManagerPlannerRepository {
 
     List<ShortTaskEntity> moveNewToReadyAndParked(List<ShortTaskEntity> shortTaskEntities);
 
-    Set<IdVersionWithAffinityEntity> readyToHardDelete(int batchSize);
+    Set<IdVersionWithAffinityEntity> readyToHardDelete(Set<UUID> taskIdToSkip, int batchSize);
 
     Set<IdVersionWithAffinityEntity> readyToMoveFromParkedToReady(Collection<AffinityGroupAndAffinity> affinityGroupAndAffinities);
 

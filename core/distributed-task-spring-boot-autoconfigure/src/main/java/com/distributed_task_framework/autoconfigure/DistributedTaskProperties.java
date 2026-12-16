@@ -113,6 +113,12 @@ public class DistributedTaskProperties {
          */
         Integer deletedBatchSize;
         /**
+         * Number of planner cycles to skip for task which in conflicted case with other task in any reasons:
+         * - commons affinity-group and affinity
+         * - opt lock
+         */
+        Integer ticksToSkipForConflictedTasks;
+        /**
          * Time overlap is used in order to scan affinity groups from NEW virtual queue.
          */
         Duration affinityGroupScannerTimeOverlap;

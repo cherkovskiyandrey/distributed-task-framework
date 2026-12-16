@@ -360,14 +360,17 @@ class VirtualQueueManagerPlannerRepositoryTest extends BaseRepositoryTest {
         taskPopulateAndVerify.populate(0, 20, VirtualQueue.READY, populationSpecs);
         taskPopulateAndVerify.populate(0, 20, VirtualQueue.PARKED, populationSpecs);
 
+        var taskEntityToSkip = inDeletedTaskEntities.stream().limit(1).findFirst().orElseThrow();
+
         setFixedTime(2_000);
 
         //do
-        var idVersionWithAffinityEntities = repository.readyToHardDelete(15);
+        var idVersionWithAffinityEntities = repository.readyToHardDelete(Set.of(taskEntityToSkip.getId()), 15);
 
         //verify
         var expectedIdVersionWithAffinity = inDeletedTaskEntities.stream()
             .sorted(Comparator.comparing(TaskEntity::getDeletedAt))
+            .skip(1)
             .limit(15)
             .map(taskEntity -> idVersionMapper.map(taskEntity))
             .toList();

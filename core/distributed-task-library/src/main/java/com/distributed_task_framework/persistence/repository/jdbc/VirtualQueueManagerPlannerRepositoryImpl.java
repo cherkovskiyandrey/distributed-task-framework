@@ -517,16 +517,21 @@ public class VirtualQueueManagerPlannerRepositoryImpl implements VirtualQueueMan
             affinity_group,
             affinity
         FROM _____dtf_tasks
-        WHERE virtual_queue = 'DELETED'
+        WHERE 
+            virtual_queue = 'DELETED'
+            AND NOT(id = ANY((:id)::uuid[]))
         ORDER BY deleted_at
         LIMIT :limit
         """;
 
     @Override
-    public Set<IdVersionWithAffinityEntity> readyToHardDelete(int batchSize) {
+    public Set<IdVersionWithAffinityEntity> readyToHardDelete(Set<UUID> taskIdToSkip, int batchSize) {
         return Sets.newHashSet(namedParameterJdbcTemplate.query(
                 READY_TO_HARD_DELETE,
-                SqlParameters.of("limit", batchSize, Types.BIGINT),
+                SqlParameters.of(
+                    "limit", batchSize, Types.BIGINT,
+                    TaskEntity.Fields.id, JdbcTools.UUIDsToStringArray(taskIdToSkip), Types.ARRAY
+                ),
                 ID_VERSION_WITH_AFFINITY_ROW_MAPPER
             )
         );
