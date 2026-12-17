@@ -117,7 +117,7 @@ public class DistributedTaskProperties {
          * - commons affinity-group and affinity
          * - opt lock
          */
-        Integer ticksToSkipForConflictedTasks;
+        Integer cyclesToSkipForConflictedTasks;
         /**
          * Time overlap is used in order to scan affinity groups from NEW virtual queue.
          */
