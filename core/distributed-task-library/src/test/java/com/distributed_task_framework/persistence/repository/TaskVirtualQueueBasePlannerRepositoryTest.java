@@ -3,6 +3,7 @@ package com.distributed_task_framework.persistence.repository;
 import com.distributed_task_framework.model.NodeTaskActivity;
 import com.distributed_task_framework.model.Partition;
 import com.distributed_task_framework.TaskPopulateAndVerify;
+import com.distributed_task_framework.persistence.entity.TaskEntity;
 import com.distributed_task_framework.persistence.entity.VirtualQueue;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
@@ -10,6 +11,7 @@ import com.google.common.collect.Range;
 import lombok.AccessLevel;
 import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.tuple.Pair;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -67,12 +69,13 @@ class TaskVirtualQueueBasePlannerRepositoryTest extends BaseRepositoryTest {
     @Test
     void shouldFindPartitionStatToPlan() {
         //when
-        Set<Partition> partitions = prepareDataToPlanInReadyQueue();
+        var preparedData = prepareDataToPlanInReadyQueue();
 
         //do
         var partitionStatToPlan = repository.findPartitionStatToPlan(
             Set.of(),
-            partitions,
+            preparedData.getKey(),
+            preparedData.getValue(),
             20
         );
 
@@ -80,39 +83,44 @@ class TaskVirtualQueueBasePlannerRepositoryTest extends BaseRepositoryTest {
         assertThat(partitionStatToPlan)
             .filteredOn(stat -> stat.getAffinityGroup() != null && Integer.parseInt(stat.getAffinityGroup()) < 5)
             .hasSize(10)
-            .allMatch(stat -> stat.getNumber() == 20);
+            .allMatch(stat -> stat.getNumber() == 19);
 
         assertThat(partitionStatToPlan)
             .filteredOn(stat -> stat.getAffinityGroup() == null || Integer.parseInt(stat.getAffinityGroup()) >= 5)
             .hasSize(5)
-            .allMatch(stat -> stat.getNumber() == 10);
+            .allMatch(stat -> stat.getNumber() == 9);
     }
 
     @Test
     void shouldLoadTasksToPlan() {
         //when
-        Set<Partition> partitions = prepareDataToPlanInReadyQueue();
-        Map<Partition, Integer> partitionLimits = partitions.stream()
+        var preparedData = prepareDataToPlanInReadyQueue();
+        Map<Partition, Integer> partitionLimits = preparedData.getKey().stream()
             .collect(Collectors.toMap(
                 Function.identity(),
                 entity -> 1
             ));
 
         //do
-        var shortTaskEntities = repository.loadTasksToPlan(Set.of(), partitionLimits);
+        var shortTaskEntities = repository.loadTasksToPlan(
+            Set.of(),
+            preparedData.getValue(),
+            partitionLimits
+        );
 
         //verify
         assertThat(shortTaskEntities).hasSize(15);
     }
 
-    private Set<Partition> prepareDataToPlanInReadyQueue() {
+    private Pair<Set<Partition>, Set<UUID>> prepareDataToPlanInReadyQueue() {
         //5 * 2 = 10 unique afg+taskName
         var knownPopulationSpecs = taskPopulateAndVerify.makePopulationSpec(ImmutableMap.of(
                 Range.closedOpen(0, 5), TaskPopulateAndVerify.GenerationSpec.of(2)
             )
         );
         //200/10 = 20 tasks for each affinityGroup+taskName
-        taskPopulateAndVerify.populate(0, 200, VirtualQueue.READY, knownPopulationSpecs);
+        var tasksEntitiesOne = taskPopulateAndVerify.populate(0, 200, VirtualQueue.READY, knownPopulationSpecs);
+        var taskIdToSkipOne = tasksEntitiesOne.stream().limit(10).map(TaskEntity::getId).collect(Collectors.toSet());
 
 
         //5 unique afg+taskName
@@ -122,11 +130,18 @@ class TaskVirtualQueueBasePlannerRepositoryTest extends BaseRepositoryTest {
             )
         );
         //50/5 = 10 tasks for each affinityGroup+taskName
-        taskPopulateAndVerify.populate(0, 50, VirtualQueue.READY, knownPopulationSpecsWithShortSize);
+        var tasksEntitiesTwo = taskPopulateAndVerify.populate(0, 50, VirtualQueue.READY, knownPopulationSpecsWithShortSize);
+        var taskIdToSkipTwo = tasksEntitiesTwo.stream().limit(5).map(TaskEntity::getId).collect(Collectors.toSet());
 
-        return ImmutableSet.<Partition>builder()
-            .addAll(toPartitions(knownPopulationSpecs))
-            .addAll(toPartitions(knownPopulationSpecsWithShortSize))
-            .build();
+        return Pair.of(
+            ImmutableSet.<Partition>builder()
+                .addAll(toPartitions(knownPopulationSpecs))
+                .addAll(toPartitions(knownPopulationSpecsWithShortSize))
+                .build(),
+            ImmutableSet.<UUID>builder()
+                .addAll(taskIdToSkipOne)
+                .addAll(taskIdToSkipTwo)
+                .build()
+        );
     }
 }

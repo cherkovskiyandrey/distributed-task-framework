@@ -48,6 +48,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import lombok.AccessLevel;
 import lombok.SneakyThrows;
 import lombok.experimental.FieldDefaults;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.mockito.Mockito;
@@ -71,9 +72,9 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.function.Predicate;
@@ -149,6 +150,7 @@ public abstract class BaseSpringIntegrationTest {
     TestBusinessObjectRepository testBusinessObjectRepository;
     @SpyBean
     InternalTaskCommandService internalTaskCommandService;
+    TransactionLocker transactionLocker;
 
     @BeforeEach
     public void init() {
@@ -172,6 +174,15 @@ public abstract class BaseSpringIntegrationTest {
             .map(Optional::get)
             .forEach(DistributedTaskCache::invalidate);
         ;
+    }
+
+    @SneakyThrows
+    @AfterEach
+    void destroy() {
+        if (transactionLocker != null) {
+            transactionLocker.unlock();
+            transactionLocker = null;
+        }
     }
 
     protected void setFixedTime() {
@@ -400,6 +411,13 @@ public abstract class BaseSpringIntegrationTest {
             taskEntities.stream()
                 .allMatch(taskEntity -> taskRepository.findById(taskEntity.getId()).isPresent())
         ).isTrue();
+    }
+
+    protected void waitAndVerifyEmptyTasks(Set<UUID> excludeList) {
+        waitFor(() ->
+            taskRepository.findAllNotDeletedAndNotCanceled(Set.of()).stream()
+                .allMatch(taskEntity -> excludeList.contains(taskEntity.getId()))
+        );
     }
 
     @TestConfiguration

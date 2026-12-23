@@ -2,6 +2,7 @@ package com.distributed_task_framework.service.impl;
 
 import com.distributed_task_framework.BaseSpringIntegrationTest;
 import com.distributed_task_framework.TaskPopulateAndVerify;
+import com.distributed_task_framework.TransactionLocker;
 import com.distributed_task_framework.model.Capabilities;
 import com.distributed_task_framework.model.NodeLoading;
 import com.distributed_task_framework.model.TaskDef;
@@ -12,6 +13,7 @@ import com.distributed_task_framework.service.internal.DistributedTaskMetricHelp
 import com.distributed_task_framework.service.internal.PartitionTracker;
 import com.distributed_task_framework.service.internal.PlannerStateRegistry;
 import com.distributed_task_framework.service.internal.WorkerManager;
+import com.distributed_task_framework.settings.CommonSettings;
 import com.distributed_task_framework.settings.TaskSettings;
 import com.distributed_task_framework.utils.ExecutorUtils;
 import com.google.common.collect.ImmutableMap;
@@ -40,11 +42,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 
 import static com.distributed_task_framework.TaskPopulateAndVerify.GenerationSpec.oneWithAffinityGroupAndTaskNameAndCreatedDate;
 import static com.distributed_task_framework.TaskPopulateAndVerify.GenerationSpec.oneWithCreatedDateAndWithoutAffinity;
@@ -88,27 +91,32 @@ class VirtualQueueBaseFairTaskPlannerImplTest extends BaseSpringIntegrationTest 
     PlannerStateRegistry plannerStateRegistry;
 
     VirtualQueueBaseFairTaskPlannerImpl plannerService;
-    ExecutorService executorService;
+    ScheduledExecutorService executorService;
 
     @BeforeEach
     public void init() {
         super.init();
-        executorService = Executors.newSingleThreadExecutor();
-        plannerService = Mockito.spy(new VirtualQueueBaseFairTaskPlannerImpl(
-            commonSettings,
-            plannerRepository,
-            transactionManager,
-            clusterProvider,
-            taskRepository,
-            partitionTracker,
-            taskRegistryService,
-            new TaskRouter(),
-            virtualQueueStatService,
-            clock,
-            plannerStateRegistry,
-            distributedTaskMetricHelper
-        ));
+        executorService = Executors.newScheduledThreadPool(2);
+        plannerService = create(commonSettings);
         mockNodeCpuLoading(0.1);
+    }
+
+    private VirtualQueueBaseFairTaskPlannerImpl create(CommonSettings commonSettings) {
+        return Mockito.spy(new VirtualQueueBaseFairTaskPlannerImpl(
+                commonSettings,
+                plannerRepository,
+                transactionManager,
+                clusterProvider,
+                taskRepository,
+                partitionTracker,
+                taskRegistryService,
+                new TaskRouter(),
+                virtualQueueStatService,
+                clock,
+                plannerStateRegistry,
+                distributedTaskMetricHelper
+            )
+        );
     }
 
     @SuppressWarnings("ResultOfMethodCallIgnored")
@@ -165,8 +173,54 @@ class VirtualQueueBaseFairTaskPlannerImplTest extends BaseSpringIntegrationTest 
         executorService.submit(ExecutorUtils.wrapRunnable(plannerService::planningLoop));
 
         //verify
-        verifyAllHaveCurrentNodeWorker(unplannedTasks);
-        verifyAllHaveNotWorker(delayedTasks);
+        waitAndVerifyAllHaveCurrentNodeWorker(unplannedTasks);
+        waitAndVerifyAllHaveNotWorker(delayedTasks);
+    }
+
+    @SneakyThrows
+    @Test
+    void shouldNotBlockAndNotPlanTaskWhenTheAreLockedInOtherTransaction() {
+        //when
+        plannerService = create(commonSettings.toBuilder()
+            .plannerSettings(commonSettings.getPlannerSettings().toBuilder()
+                .cyclesToSkipForConflictedTasks(1)
+                .build()
+            )
+            .build()
+        );
+
+        TaskDef<String> taskDef = TaskDef.privateTaskDef(TASK_0, String.class);
+        waitForNodeIsRegistered(List.of(
+                Pair.of(taskDef, defaultTaskSettings.toBuilder().maxParallelInCluster(1).build())
+            )
+        );
+        registerPartition(TASK_0);
+
+        var readyPopulationSpecs = taskPopulateAndVerify.makePopulationSpec(ImmutableMap.of(
+            Range.closedOpen(0, 1), TaskPopulateAndVerify.GenerationSpec.oneWithoutAffinity())
+        );
+        var unplannedTasks = taskPopulateAndVerify.populate(0, 10, VirtualQueue.READY, readyPopulationSpecs);
+
+        var taskEntityToLock = unplannedTasks.stream().limit(1).findFirst().orElseThrow();
+
+        transactionLocker = new TransactionLocker(
+            transactionManager,
+            () -> taskRepository.cancel(taskEntityToLock.getId())
+        );
+        transactionLocker.runAndLock();
+        runDirtySoftDeletingAssignedTasks();
+
+        //do
+        plannerService.processInLoop();
+
+        //verify
+        verifyAllHaveNotWorker(unplannedTasks);
+
+        //do
+        executorService.submit(ExecutorUtils.wrapRunnable(plannerService::planningLoop));
+
+        waitAndVerifyEmptyTasks(Set.of(taskEntityToLock).stream().map(TaskEntity::getId).collect(Collectors.toSet()));
+        verifyAllHaveNotWorker(Set.of(taskEntityToLock));
     }
 
     @Test
@@ -188,7 +242,7 @@ class VirtualQueueBaseFairTaskPlannerImplTest extends BaseSpringIntegrationTest 
         executorService.submit(ExecutorUtils.wrapRunnable(plannerService::planningLoop));
 
         //verify
-        verifyAllHaveCurrentNodeWorker(unplannedTasks);
+        waitAndVerifyAllHaveCurrentNodeWorker(unplannedTasks);
     }
 
     @Test
@@ -217,8 +271,8 @@ class VirtualQueueBaseFairTaskPlannerImplTest extends BaseSpringIntegrationTest 
             .filter(taskEntity -> TASK_1.equals(taskEntity.getTaskName()))
             .toList();
 
-        verifyAllHaveCurrentNodeWorker(haveToPlannedTasks);
-        verifyAllHaveNotWorker(unknownTasks);
+        waitAndVerifyAllHaveCurrentNodeWorker(haveToPlannedTasks);
+        waitAndVerifyAllHaveNotWorker(unknownTasks);
     }
 
     @Test
@@ -407,7 +461,7 @@ class VirtualQueueBaseFairTaskPlannerImplTest extends BaseSpringIntegrationTest 
         executorService.submit(ExecutorUtils.wrapRunnable(plannerService::planningLoop));
 
         //verify
-        verifyAllHaveCurrentNodeWorker(List.of(unplannedTask));
+        waitAndVerifyAllHaveCurrentNodeWorker(List.of(unplannedTask));
     }
 
     //maxParallelTasksInNode(10)
@@ -439,11 +493,11 @@ class VirtualQueueBaseFairTaskPlannerImplTest extends BaseSpringIntegrationTest 
         executorService.submit(ExecutorUtils.wrapRunnable(plannerService::planningLoop));
 
         //verify
-        verifyAllHaveCurrentNodeWorker(firstTasks.stream().limit(10).toList());
-        verifyAllHaveCurrentNodeWorker(secondTasks.stream().limit(10).toList());
+        waitAndVerifyAllHaveCurrentNodeWorker(firstTasks.stream().limit(10).toList());
+        waitAndVerifyAllHaveCurrentNodeWorker(secondTasks.stream().limit(10).toList());
 
-        verifyAllHaveNotWorker(firstTasks.stream().skip(10).toList());
-        verifyAllHaveNotWorker(secondTasks.stream().skip(10).toList());
+        waitAndVerifyAllHaveNotWorker(firstTasks.stream().skip(10).toList());
+        waitAndVerifyAllHaveNotWorker(secondTasks.stream().skip(10).toList());
     }
 
     //maxParallelTasksInNode(10)
@@ -474,11 +528,11 @@ class VirtualQueueBaseFairTaskPlannerImplTest extends BaseSpringIntegrationTest 
         executorService.submit(ExecutorUtils.wrapRunnable(plannerService::planningLoop));
 
         //verify
-        verifyAllHaveCurrentNodeWorker(firstTasks.stream().limit(10).toList());
-        verifyAllHaveCurrentNodeWorker(secondTasks.stream().limit(10).toList());
+        waitAndVerifyAllHaveCurrentNodeWorker(firstTasks.stream().limit(10).toList());
+        waitAndVerifyAllHaveCurrentNodeWorker(secondTasks.stream().limit(10).toList());
 
-        verifyAllHaveNotWorker(firstTasks.stream().skip(10).toList());
-        verifyAllHaveNotWorker(secondTasks.stream().skip(10).toList());
+        waitAndVerifyAllHaveNotWorker(firstTasks.stream().skip(10).toList());
+        waitAndVerifyAllHaveNotWorker(secondTasks.stream().skip(10).toList());
     }
 
     //maxParallelTasksInNode(10)
@@ -546,30 +600,30 @@ class VirtualQueueBaseFairTaskPlannerImplTest extends BaseSpringIntegrationTest 
         executorService.submit(ExecutorUtils.wrapRunnable(plannerService::planningLoop));
 
         //verify
-        verifyAllHaveAnyNodeWorker(unplannedTasks.stream()
+        waitAndVerifyAllHaveAnyNodeWorker(unplannedTasks.stream()
                 .filter(taskEntity -> TASK_0.equals(taskEntity.getTaskName()))
                 .limit(4)
                 .toList(),
             Set.of(NODE0, NODE1)
         );
-        verifyAllHaveAnyNodeWorker(unplannedTasks.stream()
+        waitAndVerifyAllHaveAnyNodeWorker(unplannedTasks.stream()
                 .filter(taskEntity -> TASK_1.equals(taskEntity.getTaskName()))
                 .limit(4)
                 .toList(),
             Set.of(NODE0, NODE1)
         );
 
-        verifyAllHaveNotWorker(unplannedTasks.stream()
+        waitAndVerifyAllHaveNotWorker(unplannedTasks.stream()
             .filter(taskEntity -> TASK_0.equals(taskEntity.getTaskName()))
             .skip(4)
             .toList()
         );
-        verifyAllHaveNotWorker(unplannedTasks.stream()
+        waitAndVerifyAllHaveNotWorker(unplannedTasks.stream()
             .filter(taskEntity -> TASK_1.equals(taskEntity.getTaskName()))
             .skip(4)
             .toList()
         );
-        verifyAllHaveNotWorker(unplannedTasks.stream()
+        waitAndVerifyAllHaveNotWorker(unplannedTasks.stream()
             .filter(taskEntity -> TASK_2.equals(taskEntity.getTaskName()))
             .toList()
         );
@@ -604,15 +658,15 @@ class VirtualQueueBaseFairTaskPlannerImplTest extends BaseSpringIntegrationTest 
         );
     }
 
-    private void verifyAllHaveNotWorker(Collection<TaskEntity> taskEntitiesToVerify) {
-        verifyAllHaveAnyNodeWorker(taskEntitiesToVerify, Collections.emptySet());
+    private void waitAndVerifyAllHaveNotWorker(Collection<TaskEntity> taskEntitiesToVerify) {
+        waitAndVerifyAllHaveAnyNodeWorker(taskEntitiesToVerify, Collections.emptySet());
     }
 
-    private void verifyAllHaveCurrentNodeWorker(Collection<TaskEntity> taskEntitiesToVerify) {
-        verifyAllHaveAnyNodeWorker(taskEntitiesToVerify, Set.of(clusterProvider.nodeId()));
+    private void waitAndVerifyAllHaveCurrentNodeWorker(Collection<TaskEntity> taskEntitiesToVerify) {
+        waitAndVerifyAllHaveAnyNodeWorker(taskEntitiesToVerify, Set.of(clusterProvider.nodeId()));
     }
 
-    private void verifyAllHaveAnyNodeWorker(Collection<TaskEntity> taskEntitiesToVerify, Set<UUID> workers) {
+    private void waitAndVerifyAllHaveAnyNodeWorker(Collection<TaskEntity> taskEntitiesToVerify, Set<UUID> workers) {
         Set<UUID> taskIds = taskEntitiesToVerify.stream().map(TaskEntity::getId).collect(Collectors.toSet());
         Set<String> taskNames = taskEntitiesToVerify.stream().map(TaskEntity::getTaskName).collect(Collectors.toSet());
         waitFor(() -> {
@@ -625,6 +679,38 @@ class VirtualQueueBaseFairTaskPlannerImplTest extends BaseSpringIntegrationTest 
                         .allMatch(t -> workers.isEmpty() && t.getAssignedWorker() == null ||
                             t.getAssignedWorker() != null && workers.contains(t.getAssignedWorker()));
             }
+        );
+    }
+
+    private void verifyAllHaveNotWorker(Collection<TaskEntity> taskEntitiesToVerify) {
+        verifyAllHaveAnyNodeWorker(taskEntitiesToVerify, Collections.emptySet());
+    }
+
+    private void verifyAllHaveCurrentNodeWorker(Collection<TaskEntity> taskEntitiesToVerify) {
+        verifyAllHaveAnyNodeWorker(taskEntitiesToVerify, Set.of(clusterProvider.nodeId()));
+    }
+
+    private void verifyAllHaveAnyNodeWorker(Collection<TaskEntity> taskEntitiesToVerify, Set<UUID> workers) {
+        Set<UUID> taskIds = taskEntitiesToVerify.stream().map(TaskEntity::getId).collect(Collectors.toSet());
+        Set<String> taskNames = taskEntitiesToVerify.stream().map(TaskEntity::getTaskName).collect(Collectors.toSet());
+
+        List<TaskEntity> taskEntities = taskNames.stream()
+            .flatMap(taskName -> taskRepository.findAllByTaskName(taskName).stream())
+            .filter(shortTaskEntity -> taskIds.contains(shortTaskEntity.getId()))
+            .toList();
+        assertThat(taskEntities.size()).isEqualTo(taskIds.size());
+        assertThat(taskEntities).allMatch(t -> workers.isEmpty() && t.getAssignedWorker() == null ||
+            t.getAssignedWorker() != null && workers.contains(t.getAssignedWorker()));
+    }
+
+    private void runDirtySoftDeletingAssignedTasks() {
+        executorService.scheduleWithFixedDelay(
+            ExecutorUtils.wrapRepeatableRunnable(() -> StreamSupport.stream(taskRepository.findAll().spliterator(), false)
+                .filter(taskEntity -> taskEntity.getAssignedWorker() != null)
+                .forEach(taskRepository::softDelete)),
+            10,
+            10,
+            TimeUnit.MILLISECONDS
         );
     }
 }

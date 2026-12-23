@@ -30,6 +30,7 @@ public interface TaskExtendedRepository {
 
     List<TaskEntity> findAll(Collection<UUID> taskIds);
 
+    @VisibleForTesting
     Collection<TaskEntity> findAllByTaskName(String taskName);
 
     Collection<TaskEntity> findAllByWorkflowIds(Collection<UUID> workflowIds);

@@ -19,8 +19,10 @@ public interface TaskVirtualQueueBasePlannerRepository {
 
     Set<PartitionStat> findPartitionStatToPlan(Set<UUID> knownNodes,
                                                Set<Partition> entities,
+                                               Set<UUID> taskIdToSkip,
                                                int limit);
 
     Collection<ShortTaskEntity> loadTasksToPlan(Set<UUID> knownNodes,
+                                                Set<UUID> taskIdToSkip,
                                                 Map<Partition, Integer> partitionToLimits);
 }

@@ -64,7 +64,6 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
     PlannerStateRegistry plannerStateRegistry;
     VirtualQueueManagerPlannerImpl plannerService;
     ExecutorService executorService;
-    TransactionLocker transactionLocker;
 
     @BeforeEach
     public void init() {
@@ -93,10 +92,6 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
     @SneakyThrows
     @AfterEach
     void destroy() {
-        if (transactionLocker != null) {
-            transactionLocker.unlock();
-            transactionLocker = null;
-        }
         plannerService.stop();
         plannerService.cleanup();
         executorService.shutdownNow();

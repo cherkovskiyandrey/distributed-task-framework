@@ -82,7 +82,7 @@ public class TaskWorkerRepositoryImpl implements TaskWorkerRepository {
             FROM to_update u
             JOIN _____dtf_tasks dt ON dt.id = u.id AND dt.version = u.expected_version
             ORDER BY dt.id
-            -- fix for https://github.com/cherkovskiyandrey/distributed-task-framework/issues/91
+            -- fix for https://github.com/cherkovskiyandrey/distributed-task-framework/issues/97
             FOR NO KEY UPDATE OF dt SKIP LOCKED
         )
         UPDATE _____dtf_tasks dt
