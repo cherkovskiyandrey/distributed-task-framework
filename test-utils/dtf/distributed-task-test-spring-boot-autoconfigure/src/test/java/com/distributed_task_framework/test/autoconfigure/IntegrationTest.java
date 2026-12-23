@@ -20,9 +20,11 @@ import lombok.AccessLevel;
 import lombok.SneakyThrows;
 import lombok.experimental.FieldDefaults;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
@@ -37,6 +39,7 @@ import java.util.stream.IntStream;
 import static com.distributed_task_framework.test.ClusterProviderTestImpl.TEST_NODE_ID;
 import static com.distributed_task_framework.test.autoconfigure.tasks.DefaultTask.TASK_DEF;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 
 @ActiveProfiles("test")
 @SpringBootTest(
@@ -61,7 +64,7 @@ class IntegrationTest {
     WorkerManager workerManager;
     @Autowired
     ClusterProvider clusterProvider;
-    @Autowired
+    @SpyBean
     DistributedTaskService distributedTaskService;
     @Autowired
     DistributedTaskTestUtil distributedTaskTestUtil;
@@ -86,6 +89,25 @@ class IntegrationTest {
             .isNotEmpty()
             .get()
             .matches(registeredTask -> !registeredTask.getTaskSettings().hasCron(), "cron");
+    }
+
+    @SneakyThrows
+    @Test
+    void shouldGoThrowQuickFlowWhenTasksAreEmptyWhenReinitAndWait() {
+        //when
+        assertThat(workerManager.getCurrentActiveTaskIds()).isEmpty();
+        assertThat(taskRepository.findAll()).isEmpty();
+
+        //do
+        distributedTaskTestUtil.reinitAndWait(
+            5,
+            Duration.ofSeconds(10),
+            List.of(NotInterruptableTask.TASK_DEF)
+        );
+
+        //verify
+        Mockito.verify(distributedTaskService, Mockito.never()).cancelAllWorkflowsByTaskId(any());
+        Mockito.verify(distributedTaskService, Mockito.never()).waitCompletionAllWorkflows(any(), any());
     }
 
     @SneakyThrows

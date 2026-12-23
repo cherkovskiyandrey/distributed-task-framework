@@ -4,6 +4,7 @@ import com.distributed_task_framework.model.NodeTaskActivity;
 import com.distributed_task_framework.model.Partition;
 import com.distributed_task_framework.model.PartitionStat;
 import com.distributed_task_framework.persistence.entity.ShortTaskEntity;
+import com.distributed_task_framework.persistence.entity.TaskEntity;
 import com.distributed_task_framework.persistence.repository.TaskVirtualQueueBasePlannerRepository;
 import com.distributed_task_framework.utils.DtfJdbcInfrastructure;
 import com.distributed_task_framework.utils.JdbcTools;
@@ -104,6 +105,7 @@ public class TaskVirtualQueueBasePlannerRepositoryImpl implements TaskVirtualQue
                             d.assigned_worker IS NULL
                             OR NOT (d.assigned_worker = ANY ((:knownNodes)::uuid[]))
                         )
+                        AND NOT(d.id = ANY((:id)::uuid[]))     
                         AND d.execution_date_utc <= :executionDateUtc
                     )
                     ORDER BY d.execution_date_utc
@@ -132,6 +134,7 @@ public class TaskVirtualQueueBasePlannerRepositoryImpl implements TaskVirtualQue
                             d.assigned_worker IS NULL
                             OR NOT (d.assigned_worker = ANY ((:knownNodes)::uuid[]))
                         )
+                        AND NOT(d.id = ANY((:id)::uuid[]))
                         AND d.execution_date_utc <= :executionDateUtc
                     )
                     ORDER BY d.affinity_group NULLS LAST, d.execution_date_utc
@@ -148,6 +151,7 @@ public class TaskVirtualQueueBasePlannerRepositoryImpl implements TaskVirtualQue
     @Override
     public Set<PartitionStat> findPartitionStatToPlan(Set<UUID> knownNodes,
                                                       Set<Partition> entities,
+                                                      Set<UUID> taskIdToSkip,
                                                       int limit) {
         if (entities.isEmpty()) {
             return Sets.newHashSet();
@@ -161,13 +165,14 @@ public class TaskVirtualQueueBasePlannerRepositoryImpl implements TaskVirtualQue
         var partitionsWithoutAfg = partitions.get(false);
         var taskNamesWithoutAfg = partitionsWithoutAfg.stream().map(Partition::getTaskName).toList();
         return Sets.newHashSet(namedParameterJdbcTemplate.query(
-            PARTITION_STAT_COUNT_SELECT,
+                PARTITION_STAT_COUNT_SELECT,
                 SqlParameters.of(
                     "taskNamesWithAfg", JdbcTools.toArray(taskNamesWithAfg), Types.ARRAY,
                     "affinityGroups", JdbcTools.toArray(affinityGroups), Types.ARRAY,
                     "taskNamesWithoutAfg", JdbcTools.toArray(taskNamesWithoutAfg), Types.ARRAY,
                     "knownNodes", JdbcTools.UUIDsToStringArray(knownNodes), Types.ARRAY,
                     "executionDateUtc", LocalDateTime.now(clock), Types.TIMESTAMP,
+                    TaskEntity.Fields.id, JdbcTools.UUIDsToStringArray(taskIdToSkip), Types.ARRAY,
                     "limit", limit, Types.BIGINT
                 ),
                 TASK_NAME_AFFINITY_GROUP_STAT_MAPPER
@@ -221,6 +226,7 @@ public class TaskVirtualQueueBasePlannerRepositoryImpl implements TaskVirtualQue
                     d.assigned_worker IS NULL
                     OR NOT (d.assigned_worker = ANY ((:knownNodes)::uuid[]))
                 )
+                AND NOT(d.id = ANY((:id)::uuid[]))
                 AND d.execution_date_utc <= :executionDateUtc
                 ORDER BY d.execution_date_utc
                 LIMIT p.lim
@@ -250,6 +256,7 @@ public class TaskVirtualQueueBasePlannerRepositoryImpl implements TaskVirtualQue
                     d.assigned_worker IS NULL
                     OR NOT (d.assigned_worker = ANY ((:knownNodes)::uuid[]))
                 )
+                AND NOT(d.id = ANY((:id)::uuid[]))
                 AND d.execution_date_utc <= :executionDateUtc
                 ORDER BY d.affinity_group NULLS LAST, d.execution_date_utc
                 LIMIT p.lim
@@ -263,9 +270,10 @@ public class TaskVirtualQueueBasePlannerRepositoryImpl implements TaskVirtualQue
     //SUPPOSED USED INDEXES: _____dtf_tasks_tn_afg_vq_edu_idx
     @Override
     public Collection<ShortTaskEntity> loadTasksToPlan(Set<UUID> knownNodes,
+                                                       Set<UUID> taskIdToSkip,
                                                        Map<Partition, Integer> partitionToLimits) {
         if (partitionToLimits.isEmpty()) {
-            return Sets.newHashSet();
+            return List.of();
         }
 
         var partitions = partitionToLimits.entrySet().stream()
@@ -278,19 +286,19 @@ public class TaskVirtualQueueBasePlannerRepositoryImpl implements TaskVirtualQue
         var partitionsWithoutAfg = partitions.get(false);
         var taskNamesWithoutAfg = partitionsWithoutAfg.stream().map(Map.Entry::getKey).map(Partition::getTaskName).toList();
         var limitsWithoutAfg = partitionsWithoutAfg.stream().map(Map.Entry::getValue).toList();
-        return Sets.newHashSet(namedParameterJdbcTemplate.query(
+        return namedParameterJdbcTemplate.query(
             TASKS_TO_PLAN_SELECT,
-                SqlParameters.of(
-                    "taskNamesWithAfg", JdbcTools.toArray(taskNamesWithAfg), Types.ARRAY,
-                    "affinityGroups", JdbcTools.toArray(affinityGroups), Types.ARRAY,
-                    "taskNamesWithoutAfg", JdbcTools.toArray(taskNamesWithoutAfg), Types.ARRAY,
-                    "limitsWithAfg", JdbcTools.toIntegerArray(limitsWithAfg), Types.ARRAY,
-                    "limitsWithoutAfg", JdbcTools.toIntegerArray(limitsWithoutAfg), Types.ARRAY,
-                    "knownNodes", JdbcTools.UUIDsToStringArray(knownNodes), Types.ARRAY,
-                    "executionDateUtc", LocalDateTime.now(clock), Types.TIMESTAMP
-                ),
-                SHORT_TASK_ROW_MAPPER
-            )
+            SqlParameters.of(
+                "taskNamesWithAfg", JdbcTools.toArray(taskNamesWithAfg), Types.ARRAY,
+                "affinityGroups", JdbcTools.toArray(affinityGroups), Types.ARRAY,
+                "taskNamesWithoutAfg", JdbcTools.toArray(taskNamesWithoutAfg), Types.ARRAY,
+                "limitsWithAfg", JdbcTools.toIntegerArray(limitsWithAfg), Types.ARRAY,
+                "limitsWithoutAfg", JdbcTools.toIntegerArray(limitsWithoutAfg), Types.ARRAY,
+                "knownNodes", JdbcTools.UUIDsToStringArray(knownNodes), Types.ARRAY,
+                "executionDateUtc", LocalDateTime.now(clock), Types.TIMESTAMP,
+                TaskEntity.Fields.id, JdbcTools.UUIDsToStringArray(taskIdToSkip), Types.ARRAY
+            ),
+            SHORT_TASK_ROW_MAPPER
         );
     }
 }

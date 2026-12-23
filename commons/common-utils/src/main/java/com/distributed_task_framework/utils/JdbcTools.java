@@ -1,11 +1,11 @@
 package com.distributed_task_framework.utils;
 
+import jakarta.annotation.Nullable;
 import lombok.experimental.UtilityClass;
 
-import jakarta.annotation.Nullable;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -25,9 +25,22 @@ public class JdbcTools {
 
     public String[] UUIDsToStringArray(Collection<UUID> inputUUIDs) {
         return inputUUIDs.stream()
-                .map(UUID::toString)
-                .toList()
-                .toArray(new String[0]);
+            .map(UUID::toString)
+            .toArray(String[]::new);
+    }
+
+    public String[] UUIDsToNullableStringArray(Collection<UUID> inputUUIDs) {
+        return inputUUIDs.stream()
+            .map(JdbcTools::asNullableString)
+            .toArray(String[]::new);
+    }
+
+    // pgjdbc 42.7 can code into array only Boolean/Short/Integer/Long/Float/Double/String/byte[],
+    // LocalDateTime[] and Timestamp[] with Types.ARRAY doesn't work use instead ISO string + ::timestamp[] in PG
+    public String[] toTimestampArray(Collection<LocalDateTime> dateTimes) {
+        return dateTimes.stream()
+            .map(JdbcTools::asNullableString)   // LocalDateTime.toString() = ISO_LOCAL_DATE_TIME
+            .toArray(String[]::new);
     }
 
     public String[] toArray(Collection<String> strings) {
@@ -44,8 +57,8 @@ public class JdbcTools {
 
     public <T extends Enum<T>> String[] toEnumArray(Collection<T> enumValues) {
         return enumValues.stream()
-                .map(Enum::toString)
-                .toArray(String[]::new);
+            .map(Enum::toString)
+            .toArray(String[]::new);
     }
 
     @Nullable
@@ -83,14 +96,14 @@ public class JdbcTools {
     }
 
     public static final String COMMON_AGGREGATED_SELECT_TEMPLATE = """
-            SELECT * FROM {TABLE_NAME}
-            """;
+        SELECT * FROM {TABLE_NAME}
+        """;
 
     public static String buildCommonAggregatedTable(int size, String table_prefix) {
         return IntStream.range(0, size)
-                .mapToObj(i -> COMMON_AGGREGATED_SELECT_TEMPLATE
-                        .replace("{TABLE_NAME}", table_prefix + i)
-                )
-                .collect(Collectors.joining(" UNION ALL "));
+            .mapToObj(i -> COMMON_AGGREGATED_SELECT_TEMPLATE
+                .replace("{TABLE_NAME}", table_prefix + i)
+            )
+            .collect(Collectors.joining(" UNION ALL "));
     }
 }

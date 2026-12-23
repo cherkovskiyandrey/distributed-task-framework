@@ -7,6 +7,7 @@ import com.distributed_task_framework.model.AffinityGroupStat;
 import com.distributed_task_framework.model.AffinityGroupWrapper;
 import com.distributed_task_framework.model.Capabilities;
 import com.distributed_task_framework.model.Partition;
+import com.distributed_task_framework.persistence.entity.IdVersionEntity;
 import com.distributed_task_framework.persistence.entity.IdVersionWithAffinityEntity;
 import com.distributed_task_framework.persistence.entity.ShortTaskEntity;
 import com.distributed_task_framework.persistence.entity.VirtualQueue;
@@ -18,12 +19,15 @@ import com.distributed_task_framework.service.internal.PartitionTracker;
 import com.distributed_task_framework.service.internal.PlannerGroup;
 import com.distributed_task_framework.service.internal.PlannerStateRegistry;
 import com.distributed_task_framework.settings.CommonSettings;
+import com.distributed_task_framework.utils.ConflictedTaskManager;
 import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
 import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.Timer;
 import lombok.AccessLevel;
+import lombok.Builder;
 import lombok.SneakyThrows;
+import lombok.Value;
 import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -57,6 +61,7 @@ public class VirtualQueueManagerPlannerImpl extends AbstractPlannerImpl {
     Set<AffinityGroupWrapper> affinityGroupsInNew = Sets.newHashSet();
     AtomicReference<LocalDateTime> lastScanAffinityGroupsDateTime = new AtomicReference<>(LocalDateTime.MIN);
     VirtualQueueStatService virtualQueueStatService;
+    ConflictedTaskManager conflictedTaskManager;
     List<Tag> commonTags;
     Timer maxCreatedDateInNewTimer;
     Timer affinityGroupsInNewTimer;
@@ -94,6 +99,7 @@ public class VirtualQueueManagerPlannerImpl extends AbstractPlannerImpl {
         this.taskMapper = taskMapper;
         this.idVersionMapper = idVersionMapper;
         this.virtualQueueStatService = virtualQueueStatService;
+        this.conflictedTaskManager = new ConflictedTaskManager(commonSettings.getPlannerSettings().getCyclesToSkipForConflictedTasks());
         this.commonTags = List.of(Tag.of("group", plannerGroup().getName()));
         this.maxCreatedDateInNewTimer = distributedTaskMetricHelper.timer(
             List.of("planner", "vqb", "maxCreatedDateInNew", "time"),
@@ -187,6 +193,7 @@ public class VirtualQueueManagerPlannerImpl extends AbstractPlannerImpl {
     private void reset() {
         partitionTracker.reinit();
         affinityGroupsInNew.clear();
+        conflictedTaskManager.reset();
         lastScanAffinityGroupsDateTime.set(LocalDateTime.MIN);
     }
 
@@ -227,19 +234,19 @@ public class VirtualQueueManagerPlannerImpl extends AbstractPlannerImpl {
 
         var affinityGroupsToMoveFromNew = calcAffinityGroupsToMoveFromNew(affinityGroupInNewStats);
 
-        var idVersionWithAffinityFromNew = Objects.requireNonNull(taskFromNewTimer.recordCallable(
+        var shortTaskEntities = Objects.requireNonNull(taskFromNewTimer.recordCallable(
                 () -> taskRepository.getTasksFromNew(affinityGroupsToMoveFromNew)
             )
         );
 
-        if (idVersionWithAffinityFromNew.isEmpty()) {
-            log.debug("processNewQueue(): idVersionWithAffinityFromNew is empty for affinityGroupsInNew=[{}]", oldAffinityGroupsInNew);
+        if (shortTaskEntities.isEmpty()) {
+            log.debug("processNewQueue(): shortTaskEntities is empty for affinityGroupsInNew=[{}]", oldAffinityGroupsInNew);
             return 0;
         }
 
         log.info("processNewQueue(): moveNewToReadyAndParked=[{}]", affinityGroupsToMoveFromNew);
         var movedTasks = Objects.requireNonNull(moveNewToReadyAndParkedTime.recordCallable(
-                () -> taskRepository.moveNewToReadyAndParked(idVersionWithAffinityFromNew)
+                () -> taskRepository.moveNewToReadyAndParked(shortTaskEntities)
             )
         );
         if (movedTasks.isEmpty()) {
@@ -263,15 +270,35 @@ public class VirtualQueueManagerPlannerImpl extends AbstractPlannerImpl {
     }
 
     private int processDeletedQueue(Set<Partition> activePartitions) throws Exception {
-        var idVersionWithAffinityReadyToHardDelete = readyToHardDeleteTime.record(() ->
-            taskRepository.readyToHardDelete(plannerSettings.getDeletedBatchSize())
+        var idVersionWithAffinityReadyToHardDeleteRaw = readyToHardDeleteTime.record(() ->
+            taskRepository.readyToHardDelete(
+                conflictedTaskManager.takeConflictedTaskIds(),
+                plannerSettings.getDeletedBatchSize()
+            )
         );
-        if (Objects.requireNonNull(idVersionWithAffinityReadyToHardDelete).isEmpty()) {
+        if (Objects.requireNonNull(idVersionWithAffinityReadyToHardDeleteRaw).isEmpty()) {
             log.debug("processDeletedQueue(): idVersionWithAffinityEntity is empty");
             return 0;
         }
 
-        var numMovedToReadyTasks = moveParkedToReady(idVersionWithAffinityReadyToHardDelete, activePartitions);
+        var moveParkedToReadyResult = moveParkedToReady(idVersionWithAffinityReadyToHardDeleteRaw, activePartitions);
+
+        var idVersionWithAffinityReadyToHardDelete = idVersionWithAffinityReadyToHardDeleteRaw.stream()
+            .filter(idVersionWithAffinityEntity ->
+                !moveParkedToReadyResult.getUnmovedAffinityGroupAndAffinity().contains(idVersionMapper.map(idVersionWithAffinityEntity))
+            )
+            .collect(Collectors.toSet());
+
+        var conflictedIds = Sets.difference(idVersionWithAffinityReadyToHardDeleteRaw, idVersionWithAffinityReadyToHardDelete).stream()
+            .map(IdVersionWithAffinityEntity::getId)
+            .collect(Collectors.toSet());
+        if (!conflictedIds.isEmpty()) {
+            log.info(
+                "processDeletedQueue(): will be skipped because relevant parked tasks are locked, conflictedIds=[{}]",
+                conflictedIds
+            );
+            conflictedTaskManager.addAll(conflictedIds);
+        }
 
         log.info("processDeletedQueue(): idVersionWithAffinityReadyToHardDelete=[{}]", idVersionWithAffinityReadyToHardDelete);
         var idVersionToHardDelete = idVersionMapper.map(idVersionWithAffinityReadyToHardDelete);
@@ -280,20 +307,22 @@ public class VirtualQueueManagerPlannerImpl extends AbstractPlannerImpl {
         );
         var conflictedTaskIdVersions = Sets.difference(Sets.newHashSet(idVersionToHardDelete), Sets.newHashSet(deletedTaskIdVersions));
         if (!conflictedTaskIdVersions.isEmpty()) {
-            log.warn("processDeletedQueue(): CONFLICTED conflictedTaskIdVersions=[{}]", conflictedTaskIdVersions);
+            log.info("processDeletedQueue(): CONFLICTED conflictedTaskIdVersions=[{}]", conflictedTaskIdVersions);
         }
 
-        return numMovedToReadyTasks;
+        return moveParkedToReadyResult.getNumMovedToReadyTasks();
     }
 
-    private int moveParkedToReady(Set<IdVersionWithAffinityEntity> readyToHardDelete, Set<Partition> activePartitions) throws Exception {
+    private MoveParkedToReadyResult moveParkedToReady(Set<IdVersionWithAffinityEntity> readyToHardDelete,
+                                                      Set<Partition> activePartitions) throws Exception {
         var affinityGroupWithAffinity = readyToHardDelete.stream()
             .filter(entity -> StringUtils.isNotBlank(entity.getAffinity()))
-            .map(entity -> new AffinityGroupAndAffinity(entity.getAffinityGroup(), entity.getAffinity()))
+            .map(idVersionMapper::map)
             .collect(Collectors.toSet());
+
         if (affinityGroupWithAffinity.isEmpty()) {
             log.debug("moveParkedToReady(): affinityGroupWithAffinity is empty");
-            return 0;
+            return MoveParkedToReadyResult.EMPTY;
         }
 
         var parkedToReady = Objects.requireNonNull(readyToMoveFromParkedToReadyTime.recordCallable(
@@ -302,35 +331,38 @@ public class VirtualQueueManagerPlannerImpl extends AbstractPlannerImpl {
         );
         if (parkedToReady.isEmpty()) {
             log.debug("moveParkedToReady(): parkedToReady is empty");
-            return 0;
+            return MoveParkedToReadyResult.EMPTY;
         }
 
         var movedToReadyTasks = Objects.requireNonNull(moveParkedToReadyTime.recordCallable(
                 () -> taskRepository.moveParkedToReady(parkedToReady)
             )
         );
-        if (movedToReadyTasks.isEmpty()) {
-            log.warn("moveParkedToReady(): movedToReadyTasks is empty, suspect to concurrent planner is run!!!");
-            return 0;
-        }
-        if (!Objects.equals(parkedToReady.size(), movedToReadyTasks.size())) {
-            log.warn(
-                "moveParkedToReady(): parkedToReady.size=[{}] != movedToReadyTasks.size=[{}], suspect to concurrent planner is run!!!",
-                parkedToReady.size(),
-                movedToReadyTasks.size()
-            );
+
+        if (!movedToReadyTasks.isEmpty()) {
+            virtualQueueStatService.updateMoved(movedToReadyTasks);
+            log.info("moveParkedToReady(): movedTasksDescription=[{}]", movedTasksToDescription(movedToReadyTasks));
+
+            var partitionsFromParked = movedToReadyTasks.stream()
+                .map(taskMapper::mapToPartition)
+                .collect(Collectors.toSet());
+            log.info("moveParkedToReady(): partitionsFromParked=[{}]", partitionsFromParked);
+            activePartitions.addAll(partitionsFromParked);
         }
 
-        virtualQueueStatService.updateMoved(movedToReadyTasks);
-        log.info("moveParkedToReady(): movedTasksDescription=[{}]", movedTasksToDescription(movedToReadyTasks));
-
-        var partitionsFromParked = movedToReadyTasks.stream()
-            .map(taskMapper::mapToPartition)
+        var movedToReadyAffinityGroupAndAffinity = Set.copyOf(idVersionMapper.map(movedToReadyTasks));
+        var unmovedAffinityGroupAndAffinity = parkedToReady.stream()
+            .map(idVersionMapper::map)
+            .filter(p -> !movedToReadyAffinityGroupAndAffinity.contains(p))
             .collect(Collectors.toSet());
-        log.info("moveParkedToReady(): partitionsFromParked=[{}]", partitionsFromParked);
-        activePartitions.addAll(partitionsFromParked);
+        if (!unmovedAffinityGroupAndAffinity.isEmpty()) {
+            log.info("moveParkedToReady(): unmovedAffinityGroupAndAffinity=[{}]", unmovedAffinityGroupAndAffinity);
+        }
 
-        return movedToReadyTasks.size();
+        return MoveParkedToReadyResult.builder()
+            .unmovedAffinityGroupAndAffinity(unmovedAffinityGroupAndAffinity)
+            .numMovedToReadyTasks(movedToReadyTasks.size())
+            .build();
     }
 
     private Set<AffinityGroupStat> calcAffinityGroupsToMoveFromNew(Set<AffinityGroupStat> affinityGroupStats) {
@@ -396,5 +428,16 @@ public class VirtualQueueManagerPlannerImpl extends AbstractPlannerImpl {
         return movedTasks.stream()
             .map(shortTaskEntity -> shortTaskEntity.getId() + " => " + shortTaskEntity.getVirtualQueue())
             .collect(Collectors.joining(", "));
+    }
+
+    @Value
+    @Builder
+    private static class MoveParkedToReadyResult {
+        static final MoveParkedToReadyResult EMPTY = MoveParkedToReadyResult.builder().build();
+
+        @Builder.Default
+        Set<AffinityGroupAndAffinity> unmovedAffinityGroupAndAffinity = Set.of();
+        @Builder.Default
+        int numMovedToReadyTasks = 0;
     }
 }

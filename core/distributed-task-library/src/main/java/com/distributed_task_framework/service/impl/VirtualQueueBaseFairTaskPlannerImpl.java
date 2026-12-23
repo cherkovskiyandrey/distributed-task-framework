@@ -18,8 +18,10 @@ import com.distributed_task_framework.service.internal.PlannerStateRegistry;
 import com.distributed_task_framework.service.internal.TaskRegistryService;
 import com.distributed_task_framework.settings.CommonSettings;
 import com.distributed_task_framework.settings.TaskSettings;
+import com.distributed_task_framework.utils.ConflictedTaskManager;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
+import com.google.common.collect.Sets;
 import com.google.common.collect.Table;
 import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.Timer;
@@ -55,6 +57,7 @@ public class VirtualQueueBaseFairTaskPlannerImpl extends AbstractPlannerImpl {
     TaskRouter taskRouter;
     PartitionTracker partitionTracker;
     Integer maxParallelTasksInClusterDefault;
+    ConflictedTaskManager conflictedTaskManager;
     VirtualQueueStatService virtualQueueStatService;
     Clock clock;
     List<Tag> commonTags;
@@ -89,6 +92,7 @@ public class VirtualQueueBaseFairTaskPlannerImpl extends AbstractPlannerImpl {
         this.taskRouter = taskRouter;
         this.virtualQueueStatService = virtualQueueStatService;
         this.maxParallelTasksInClusterDefault = commonSettings.getPlannerSettings().getMaxParallelTasksInClusterDefault();
+        this.conflictedTaskManager = new ConflictedTaskManager(commonSettings.getPlannerSettings().getCyclesToSkipForConflictedTasks());
         this.clock = clock;
         this.commonTags = List.of(Tag.of("group", plannerGroup().getName()));
         this.currentAssignedTaskStatTimer = distributedTaskMetricHelper.timer(
@@ -161,6 +165,7 @@ public class VirtualQueueBaseFairTaskPlannerImpl extends AbstractPlannerImpl {
             return 0;
         }
 
+        var currentConflictedTaskIds = conflictedTaskManager.takeConflictedTaskIds();
         Map<UUID, Set<String>> registeredTaskByNode = taskRegistryService.getRegisteredLocalTaskInCluster();
         Set<UUID> knownNodes = registeredTaskByNode.keySet();
         Set<String> knownTaskNames = registeredTaskByNode.entrySet().stream()
@@ -213,6 +218,7 @@ public class VirtualQueueBaseFairTaskPlannerImpl extends AbstractPlannerImpl {
                 taskRepository.findPartitionStatToPlan(
                     knownNodes,
                     activeAndAvailablePartitions,
+                    currentConflictedTaskIds,
                     availableClusterCapacity
                 )
             )
@@ -255,29 +261,44 @@ public class VirtualQueueBaseFairTaskPlannerImpl extends AbstractPlannerImpl {
         Collection<ShortTaskEntity> unplannedActualTasks = Objects.requireNonNull(
             loadTasksToPlanTimer.record(() -> taskRepository.loadTasksToPlan(
                     knownNodes,
+                    currentConflictedTaskIds,
                     batchRouteMap.getPartitionLimits()
                 )
             )
         );
         if (unplannedActualTasks.isEmpty()) {
-            log.debug("planTaskFromActiveQueue(): there isn't unplanned tasks");
+            log.debug("processInLoop(): there isn't unplanned tasks");
             return 0;
         }
 
-        log.info("planTaskFromActiveQueue(): batchRouteMap=[{}]", batchRouteMap);
+        log.info("processInLoop(): batchRouteMap=[{}]", batchRouteMap);
         Collection<ShortTaskEntity> plannedTasks = assignNodeToTasks(
             unplannedActualTasks,
             batchRouteMap.getTaskNameNodeQuota()
         );
-        taskRepository.updateAll(plannedTasks);
-        virtualQueueStatService.updatePlannedTasks(plannedTasks);
+        var actualPlannedTasks = taskRepository.updateWorker(plannedTasks);
+
+        var plannedTaskIds = plannedTasks.stream().map(ShortTaskEntity::getId).collect(Collectors.toSet());
+        var actualPlannedTaskIds = actualPlannedTasks.stream().map(ShortTaskEntity::getId).collect(Collectors.toSet());
+        var conflictedTaskIds = Sets.difference(plannedTaskIds, actualPlannedTaskIds);
+
+        if (!conflictedTaskIds.isEmpty()) {
+            log.info(
+                "processInLoop(): weren't planned, because they are locked in other transaction, conflictedTaskIds=[{}]",
+                conflictedTaskIds
+            );
+            conflictedTaskManager.addAll(conflictedTaskIds);
+        }
+
+        virtualQueueStatService.updatePlannedTasks(actualPlannedTasks);
         log.info(
-            "planTaskFromActiveQueue(): unplannedActualTasks=[{}], plannedTasks=[{}]",
+            "processInLoop(): unplannedActualTasks=[{}], plannedTasks=[{}], actualPlannedTasks=[{}]",
             toIdList(unplannedActualTasks),
-            toIdList(plannedTasks)
+            toIdList(plannedTasks),
+            toIdList(actualPlannedTasks)
         );
 
-        return plannedTasks.size();
+        return actualPlannedTasks.size();
     }
 
     private Map<String, Integer> fillNodeTaskLimits(Set<String> availableTaskNames) {
@@ -320,29 +341,30 @@ public class VirtualQueueBaseFairTaskPlannerImpl extends AbstractPlannerImpl {
                                                           Table<String, UUID, Integer> taskNameNodeQuota) {
         return unplannedActualTasks.stream()
             .map(shortTaskEntity -> {
-                String taskName = shortTaskEntity.getTaskName();
-                Map<UUID, Integer> nodeToQuotaMap = taskNameNodeQuota.row(taskName);
-                if (nodeToQuotaMap.isEmpty()) {
-                    log.error(
-                        "assignNodeToTasks(): couldn't find quota for shortTaskEntity=[{}] in taskNameNodeQuota=[{}]",
-                        shortTaskEntity,
-                        taskNameNodeQuota
-                    );
-                    return shortTaskEntity;
+                    String taskName = shortTaskEntity.getTaskName();
+                    Map<UUID, Integer> nodeToQuotaMap = taskNameNodeQuota.row(taskName);
+                    if (nodeToQuotaMap.isEmpty()) {
+                        log.error(
+                            "assignNodeToTasks(): couldn't find quota for shortTaskEntity=[{}] in taskNameNodeQuota=[{}]",
+                            shortTaskEntity,
+                            taskNameNodeQuota
+                        );
+                        return shortTaskEntity;
+                    }
+                    Map.Entry<UUID, Integer> firstNodeToQuota = nodeToQuotaMap.entrySet().iterator().next();
+                    UUID nodeId = firstNodeToQuota.getKey();
+                    int newQuota = firstNodeToQuota.getValue() - 1;
+                    if (newQuota == 0) {
+                        taskNameNodeQuota.remove(taskName, nodeId);
+                    } else {
+                        taskNameNodeQuota.put(taskName, nodeId, newQuota);
+                    }
+                    return shortTaskEntity.toBuilder()
+                        .assignedWorker(nodeId)
+                        .lastAssignedDateUtc(LocalDateTime.now(clock))
+                        .build();
                 }
-                Map.Entry<UUID, Integer> firstNodeToQuota = nodeToQuotaMap.entrySet().iterator().next();
-                UUID nodeId = firstNodeToQuota.getKey();
-                int newQuota = firstNodeToQuota.getValue() - 1;
-                if (newQuota == 0) {
-                    taskNameNodeQuota.remove(taskName, nodeId);
-                } else {
-                    taskNameNodeQuota.put(taskName, nodeId, newQuota);
-                }
-                return shortTaskEntity.toBuilder()
-                    .assignedWorker(nodeId)
-                    .lastAssignedDateUtc(LocalDateTime.now(clock))
-                    .build();
-            })
+            )
             .filter(shortTaskEntity -> shortTaskEntity.getAssignedWorker() != null)
             .toList();
     }

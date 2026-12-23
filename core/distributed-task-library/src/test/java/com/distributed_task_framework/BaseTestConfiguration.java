@@ -77,6 +77,8 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.google.common.collect.ImmutableRangeMap;
+import com.google.common.collect.Range;
 import com.sun.management.OperatingSystemMXBean;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.SneakyThrows;
@@ -293,6 +295,11 @@ public class BaseTestConfiguration {
                 .partitionTrackingTimeWindow(Duration.ofSeconds(5))
                 .partitionCompactInterval(Duration.ofSeconds(2))
                 .planFactor(2.F)
+                .pollingDelay(ImmutableRangeMap.<Integer, Integer>builder()
+                    .put(Range.openClosed(-1, 0), 10)
+                    .put(Range.openClosed(0, 10000), 10)
+                    .build()
+                )
                 .build()
             )
             .workerManagerSettings(CommonSettings.DEFAULT.getWorkerManagerSettings().toBuilder()

@@ -28,6 +28,7 @@ import com.distributed_task_framework.persistence.repository.TestBusinessObjectR
 import com.distributed_task_framework.service.TaskSerializer;
 import com.distributed_task_framework.service.internal.ClusterProvider;
 import com.distributed_task_framework.service.internal.InternalTaskCommandService;
+import com.distributed_task_framework.service.internal.PartitionTracker;
 import com.distributed_task_framework.service.internal.TaskRegistryService;
 import com.distributed_task_framework.service.internal.WorkerContextManager;
 import com.distributed_task_framework.settings.CommonSettings;
@@ -47,6 +48,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import lombok.AccessLevel;
 import lombok.SneakyThrows;
 import lombok.experimental.FieldDefaults;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.mockito.Mockito;
@@ -70,9 +72,9 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.function.Predicate;
@@ -94,15 +96,13 @@ import static org.awaitility.Awaitility.await;
 @FieldDefaults(level = AccessLevel.PROTECTED)
 public abstract class BaseSpringIntegrationTest {
 
-    protected static final Comparator<LocalDateTime> LOCAL_DATE_TIME_COMPARATOR_TO_SECONDS = Comparator.comparing(a -> a.truncatedTo(ChronoUnit.SECONDS));
-
     @Autowired
     TestClock clock;
     @Autowired
     CommonSettings commonSettings;
     @Autowired
     NodeStateRepository nodeStateRepository;
-    @Autowired
+    @SpyBean
     TaskRepository taskRepository;
     @Autowired
     RegisteredTaskRepository registeredTaskRepository;
@@ -138,6 +138,8 @@ public abstract class BaseSpringIntegrationTest {
     IdVersionMapper idVersionMapper;
     @Autowired
     PartitionMapper partitionMapper;
+    @Autowired
+    PartitionTracker partitionTracker;
     @SpyBean
     WorkerContextManager workerContextManager;
     @Autowired
@@ -148,6 +150,7 @@ public abstract class BaseSpringIntegrationTest {
     TestBusinessObjectRepository testBusinessObjectRepository;
     @SpyBean
     InternalTaskCommandService internalTaskCommandService;
+    TransactionLocker transactionLocker;
 
     @BeforeEach
     public void init() {
@@ -171,6 +174,15 @@ public abstract class BaseSpringIntegrationTest {
             .map(Optional::get)
             .forEach(DistributedTaskCache::invalidate);
         ;
+    }
+
+    @SneakyThrows
+    @AfterEach
+    void destroy() {
+        if (transactionLocker != null) {
+            transactionLocker.unlock();
+            transactionLocker = null;
+        }
     }
 
     protected void setFixedTime() {
@@ -373,6 +385,38 @@ public abstract class BaseSpringIntegrationTest {
                 taskEntity -> VirtualQueue.DELETED.equals(taskEntity.getVirtualQueue()),
                 "has to be deleted"
             )
+        );
+    }
+
+    protected void verifyNotExistsPartitionByTask(Collection<TaskEntity> taskEntities) {
+        var partitionFromTasks = taskEntities.stream()
+            .map(taskMapper::mapToPartition)
+            .collect(Collectors.toSet());
+
+        assertThat(
+            partitionTracker.getAll().stream()
+                .noneMatch(partitionFromTasks::contains)
+        ).isTrue();
+    }
+
+    protected void verifyTasksAreHardDeleted(Collection<TaskEntity> taskEntities) {
+        assertThat(
+            taskEntities.stream()
+                .noneMatch(taskEntity -> taskRepository.findById(taskEntity.getId()).isPresent())
+        ).isTrue();
+    }
+
+    protected void verifyTaskExists(Collection<TaskEntity> taskEntities) {
+        assertThat(
+            taskEntities.stream()
+                .allMatch(taskEntity -> taskRepository.findById(taskEntity.getId()).isPresent())
+        ).isTrue();
+    }
+
+    protected void waitAndVerifyEmptyTasks(Set<UUID> excludeList) {
+        waitFor(() ->
+            taskRepository.findAllNotDeletedAndNotCanceled(Set.of()).stream()
+                .allMatch(taskEntity -> excludeList.contains(taskEntity.getId()))
         );
     }
 

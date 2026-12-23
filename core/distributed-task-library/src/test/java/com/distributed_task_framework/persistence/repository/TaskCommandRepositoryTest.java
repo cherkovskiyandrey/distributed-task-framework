@@ -1,6 +1,7 @@
 package com.distributed_task_framework.persistence.repository;
 
 import com.distributed_task_framework.comparator.RoundingLocalDateTimeComparator;
+import com.distributed_task_framework.comparator.TaskRecursiveComparatorFactory;
 import com.distributed_task_framework.exception.OptimisticLockException;
 import com.distributed_task_framework.exception.UnknownTaskException;
 import com.distributed_task_framework.persistence.entity.TaskEntity;
@@ -376,11 +377,7 @@ class TaskCommandRepositoryTest extends BaseRepositoryTest {
         Assertions.assertThat(taskRepository.find(taskEntity.getId()))
             .isPresent()
             .get()
-            .usingRecursiveComparison(RecursiveComparisonConfiguration.builder()
-                .withComparatorForType(new RoundingLocalDateTimeComparator(), LocalDateTime.class)
-                .withIgnoredFields("version")
-                .build()
-            )
+            .usingRecursiveComparison(TaskRecursiveComparatorFactory.ignoreVer())
             .isEqualTo(taskEntity);
     }
 }
