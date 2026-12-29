@@ -12,9 +12,7 @@ public interface SagaRepository extends CrudRepository<SagaEntity, UUID>, Extend
 
     //language=postgresql
     @Query("""
-        SELECT * FROM _____dtf_saga WHERE saga_id = :sagaId::uuid
+        SELECT * FROM _____dtf_saga WHERE saga_id = :sagaId::uuid FOR UPDATE
         """)
-    // TODO Check! java.lang.UnsupportedOperationException: Currently, @Lock is supported only on derived queries. In other words, for queries created with @Query, the locking condition specified with @Lock does nothing. Offending method: public abstract java.util.Optional com.distributed_task_framework.saga.persistence.repository.SagaRepository.findByIdIfExistsForUpdate(java.util.UUID)
-    // @Lock(LockMode.PESSIMISTIC_WRITE)
     Optional<SagaEntity> findByIdIfExistsForUpdate(@Param("sagaId") UUID sagaId);
 }
