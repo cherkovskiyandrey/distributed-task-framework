@@ -1,27 +1,27 @@
 package com.distributed_task_framework.service.impl;
 
 import com.distributed_task_framework.service.TaskSerializer;
-import com.fasterxml.jackson.databind.JavaType;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
+import tools.jackson.databind.JavaType;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 @RequiredArgsConstructor
 public class JsonTaskSerializerImpl implements TaskSerializer {
-    ObjectMapper objectMapper;
+    JsonMapper jsonMapper;
 
     @Override
     public <T> T readValue(byte[] message, Class<T> cls) throws IOException {
-        return objectMapper.readValue(message, cls);
+        return jsonMapper.readValue(message, cls);
     }
 
     @Override
     public <T> T readValue(byte[] message, JavaType type) throws IOException {
-        return objectMapper.readValue(message, type);
+        return jsonMapper.readValue(message, type);
     }
 
     @Override
@@ -29,6 +29,6 @@ public class JsonTaskSerializerImpl implements TaskSerializer {
         if (dto == null) {
             return null;
         }
-        return objectMapper.writeValueAsBytes(dto);
+        return jsonMapper.writeValueAsBytes(dto);
     }
 }

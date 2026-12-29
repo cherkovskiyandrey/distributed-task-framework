@@ -73,10 +73,6 @@ import com.distributed_task_framework.utils.DistributedTaskNoCacheManager;
 import com.distributed_task_framework.utils.DtfJdbcInfrastructure;
 import com.distributed_task_framework.utils.TestClock;
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.sun.management.OperatingSystemMXBean;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.SneakyThrows;
@@ -84,22 +80,28 @@ import org.mapstruct.factory.Mappers;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration;
-import org.springframework.boot.autoconfigure.jdbc.JdbcTemplateAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.auditing.DateTimeProvider;
+import org.springframework.data.jdbc.core.JdbcAggregateOperations;
 import org.springframework.data.jdbc.core.convert.DataAccessStrategy;
 import org.springframework.data.jdbc.core.convert.JdbcConverter;
+import org.springframework.data.jdbc.core.dialect.JdbcDialect;
 import org.springframework.data.jdbc.core.mapping.JdbcMappingContext;
 import org.springframework.data.jdbc.repository.config.EnableJdbcAuditing;
 import org.springframework.data.jdbc.repository.config.EnableJdbcRepositories;
-import org.springframework.data.relational.core.dialect.Dialect;
 import org.springframework.data.relational.core.mapping.event.BeforeConvertCallback;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.cfg.EnumFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URL;
 import java.time.Clock;
@@ -133,7 +135,8 @@ public class BaseTestConfiguration {
     public DtfJdbcInfrastructure dtfJdbcInfrastructure(
         PlatformTransactionManager platformTransactionManager,
         NamedParameterJdbcOperations namedParameterJdbcOperations,
-        Dialect dialect,
+        JdbcAggregateOperations jdbcAggregateOperations,
+        JdbcDialect dialect,
         DataAccessStrategy dataAccessStrategy,
         JdbcConverter jdbcConverter,
         JdbcMappingContext jdbcMappingContext
@@ -141,6 +144,7 @@ public class BaseTestConfiguration {
         return new DtfJdbcInfrastructure(
             platformTransactionManager,
             namedParameterJdbcOperations,
+            jdbcAggregateOperations,
             dialect,
             dataAccessStrategy,
             jdbcMappingContext,
@@ -380,22 +384,21 @@ public class BaseTestConfiguration {
     }
 
     @Bean
-    public ObjectMapper objectMapper() {
-        var objectMapper = new ObjectMapper();
-        objectMapper.setSerializationInclusion(JsonInclude.Include.NON_NULL);
-        //in order to easily add new properties to the task message and be tolerant during rolling out
-        objectMapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-        objectMapper.configure(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL, true);
-        objectMapper.configure(SerializationFeature.FAIL_ON_SELF_REFERENCES, false);
-        objectMapper.configure(SerializationFeature.WRITE_SELF_REFERENCES_AS_NULL, true);
-        objectMapper.configure(SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS, false);
-        objectMapper.registerModule(new JavaTimeModule());
-        return objectMapper;
+    public JsonMapper jsonMapper() {
+        return JsonMapper.builder()
+            .changeDefaultPropertyInclusion(it -> it.withContentInclusion(JsonInclude.Include.NON_NULL))
+            //in order to easily add new properties to the task message and be tolerant during rolling out
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+            .configure(EnumFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL, true)
+            .configure(SerializationFeature.FAIL_ON_SELF_REFERENCES, false)
+            .configure(SerializationFeature.WRITE_SELF_REFERENCES_AS_NULL, true)
+            .configure(DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS, false)
+            .build();
     }
 
     @Bean
-    public TaskSerializer taskSerializer(ObjectMapper objectMapper) {
-        return new JsonTaskSerializerImpl(objectMapper);
+    public TaskSerializer taskSerializer(JsonMapper jsonMapper) {
+        return new JsonTaskSerializerImpl(jsonMapper);
     }
 
     @Bean

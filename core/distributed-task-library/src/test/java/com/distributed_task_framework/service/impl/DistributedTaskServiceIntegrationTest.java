@@ -7,29 +7,29 @@ import com.distributed_task_framework.service.DistributedTaskService;
 import com.distributed_task_framework.service.internal.WorkerManager;
 import com.distributed_task_framework.settings.TaskSettings;
 import com.distributed_task_framework.task.Task;
-import com.distributed_task_framework.utils.TaskGenerator;
 import com.distributed_task_framework.task.common.RemoteStubTask;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.distributed_task_framework.utils.TaskGenerator;
 import lombok.AccessLevel;
 import lombok.experimental.FieldDefaults;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import tools.jackson.databind.json.JsonMapper;
 
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 @FieldDefaults(level = AccessLevel.PRIVATE)
 class DistributedTaskServiceIntegrationTest extends BaseSpringIntegrationTest {
     //turn off workers
-    @MockBean
+    @MockitoBean
     WorkerManager workerManager;
     @Autowired
     DistributedTaskService distributedTaskService;
     @Autowired
     TaskRepository taskRepository;
     @Autowired
-    ObjectMapper objectMapper;
+    JsonMapper jsonMapper;
 
     @Test
     void contextShouldBeLoad() {
@@ -149,7 +149,7 @@ class DistributedTaskServiceIntegrationTest extends BaseSpringIntegrationTest {
 //                        LocalDateTime.now(ZoneOffset.UTC).isAfter(taskEntity.getExecutionDateUtc()), "ExecutionDate")
 //                .matches(taskEntity -> {
 //                    try {
-//                        return "hello world!".equals(objectMapper.readValue(taskEntity.getMessageBytes(), String.class));
+//                        return "hello world!".equals(jsonMapper.readValue(taskEntity.getMessageBytes(), String.class));
 //                    } catch (IOException e) {
 //                        throw new RuntimeException();
 //                    }

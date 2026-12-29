@@ -1,8 +1,8 @@
 package com.distributed_task_framework.persistence.repository;
 
-import com.distributed_task_framework.model.Partition;
 import com.distributed_task_framework.BaseSpringIntegrationTest;
 import com.distributed_task_framework.TaskPopulateAndVerify;
+import com.distributed_task_framework.model.Partition;
 import com.distributed_task_framework.model.TaskId;
 import com.distributed_task_framework.service.internal.WorkerManager;
 import lombok.AccessLevel;
@@ -10,7 +10,7 @@ import lombok.experimental.FieldDefaults;
 import org.junit.jupiter.api.Disabled;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @FieldDefaults(level = AccessLevel.PROTECTED)
 public class BaseRepositoryTest extends BaseSpringIntegrationTest {
     //turn off workers
-    @MockBean
+    @MockitoBean
     WorkerManager workerManager;
     @Autowired
     @Qualifier("taskExtendedRepositoryImpl")

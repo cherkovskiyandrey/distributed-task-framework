@@ -17,7 +17,6 @@ import com.distributed_task_framework.service.TaskSerializer;
 import com.distributed_task_framework.service.internal.TaskLinkManager;
 import com.distributed_task_framework.settings.CommonSettings;
 import com.distributed_task_framework.utils.JdbcTools;
-import com.fasterxml.jackson.databind.JavaType;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Sets;
@@ -26,6 +25,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import tools.jackson.databind.JavaType;
 
 import java.io.IOException;
 import java.util.Collection;

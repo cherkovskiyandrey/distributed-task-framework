@@ -21,9 +21,9 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.SneakyThrows;
 import lombok.experimental.FieldDefaults;
+import org.apache.commons.lang3.RandomStringUtils;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.testcontainers.shaded.org.apache.commons.lang3.RandomStringUtils;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -197,7 +197,7 @@ public class ExtendedTaskGenerator {
     private <T> TaskDef<T> createTaskDef(AbstractTaskModelSpec<T> baseTaskDef) {
         return baseTaskDef.getTaskDef() != null ?
             baseTaskDef.getTaskDef() :
-            TaskDef.privateTaskDef("test-" + RandomStringUtils.randomAlphanumeric(10), baseTaskDef.getInputType());
+            TaskDef.privateTaskDef("test-" + RandomStringUtils.secure().nextAlphanumeric(10), baseTaskDef.getInputType());
     }
 
 

@@ -11,9 +11,8 @@ import com.distributed_task_framework.service.TaskSerializer;
 import com.distributed_task_framework.service.internal.TaskRegistryService;
 import com.distributed_task_framework.service.internal.WorkerManager;
 import com.distributed_task_framework.settings.TaskSettings;
-import com.distributed_task_framework.utils.TaskGenerator;
 import com.distributed_task_framework.task.TestTaskModel;
-import com.fasterxml.jackson.core.type.TypeReference;
+import com.distributed_task_framework.utils.TaskGenerator;
 import lombok.AccessLevel;
 import lombok.SneakyThrows;
 import lombok.experimental.FieldDefaults;
@@ -21,11 +20,12 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.shaded.com.google.common.collect.ImmutableList;
+import tools.jackson.core.type.TypeReference;
 
 import java.time.Duration;
 import java.util.List;
@@ -46,10 +46,10 @@ import static org.mockito.Mockito.when;
 @FieldDefaults(level = AccessLevel.PRIVATE)
 class LocalTaskCommandServiceImplIntegrationTest extends BaseSpringIntegrationTest {
     //turn off taskRegistry
-    @MockBean
+    @MockitoBean
     TaskRegistryService taskRegistryService;
     //turn off workers
-    @MockBean
+    @MockitoBean
     WorkerManager workerManager;
     @Autowired
     DistributedTaskService distributedTaskService;

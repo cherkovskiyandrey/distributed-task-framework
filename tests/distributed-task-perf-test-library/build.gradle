@@ -6,7 +6,6 @@ dependencies {
     implementation libs.spring.boot.starter.validation
     implementation libs.spring.boot.starter.actuator
     implementation libs.spring.data.jdbc
-    implementation libs.jackson.datatype.jsr310
     implementation libs.liquibase
     implementation libs.springdoc.openapi.starter.webmvc.ui
     implementation libs.micrometer.registry.prometheus

@@ -7,14 +7,14 @@ import com.distributed_task_framework.saga.models.SagaAction;
 import com.distributed_task_framework.saga.models.SagaPipeline;
 import com.distributed_task_framework.saga.utils.SagaSchemaArguments;
 import com.distributed_task_framework.service.TaskSerializer;
-import com.fasterxml.jackson.databind.JavaType;
-import com.fasterxml.jackson.databind.type.TypeFactory;
 import jakarta.annotation.Nullable;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
+import tools.jackson.databind.JavaType;
+import tools.jackson.databind.type.TypeFactory;
 
 import java.io.IOException;
 import java.lang.reflect.Parameter;
@@ -53,7 +53,7 @@ public class SagaHelper {
         if (argument == null) {
             return null;
         }
-        JavaType javaType = TypeFactory.defaultInstance().constructType(parameter.getParameterizedType());
+        JavaType javaType = TypeFactory.createDefaultInstance().constructType(parameter.getParameterizedType());
         return taskSerializer.readValue(argument, javaType);
     }
 
@@ -66,7 +66,7 @@ public class SagaHelper {
         Throwable rootCause = null;
         String message;
         try {
-            var javaType = TypeFactory.defaultInstance().constructFromCanonical(exceptionType);
+            var javaType = TypeFactory.createDefaultInstance().constructFromCanonical(exceptionType);
             rootCause = taskSerializer.readValue(serializedException, javaType);
             message = rootCause.getMessage();
         } catch (Exception exception) {

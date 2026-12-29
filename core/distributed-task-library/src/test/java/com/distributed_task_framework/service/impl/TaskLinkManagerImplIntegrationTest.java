@@ -17,8 +17,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.util.Collection;
 import java.util.List;
@@ -32,9 +32,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 @FieldDefaults(level = AccessLevel.PRIVATE)
 class TaskLinkManagerImplIntegrationTest extends BaseSpringIntegrationTest {
-    @MockBean
+    @MockitoBean
     TaskRegistryService taskRegistryService;
-    @MockBean
+    @MockitoBean
     WorkerManager workerManager;
     @Autowired
     TaskLinkManager taskLinkManager;

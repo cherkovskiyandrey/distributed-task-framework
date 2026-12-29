@@ -26,7 +26,6 @@ import com.distributed_task_framework.utils.DistributedTaskCacheSettings;
 import com.distributed_task_framework.utils.DistributedTaskServiceLifecycle;
 import com.distributed_task_framework.utils.MetricHelper;
 import com.distributed_task_framework.utils.TaskGenerator;
-import com.fasterxml.jackson.databind.JavaType;
 import com.google.common.annotations.VisibleForTesting;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Tag;
@@ -38,6 +37,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JavaType;
 
 import java.time.Clock;
 import java.time.Duration;

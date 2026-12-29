@@ -2,17 +2,17 @@ package com.distributed_task_framework.model;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JavaType;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.type.TypeFactory;
 import lombok.Value;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JavaType;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.type.TypeFactory;
 
 import java.lang.reflect.Type;
 
 @Value
 public class TypeDef<T> {
-    private static final TypeFactory TYPE_FACTORY = new ObjectMapper().getTypeFactory();
+    private static final TypeFactory TYPE_FACTORY = new JsonMapper().getTypeFactory();
 
     JavaType javaType;
 

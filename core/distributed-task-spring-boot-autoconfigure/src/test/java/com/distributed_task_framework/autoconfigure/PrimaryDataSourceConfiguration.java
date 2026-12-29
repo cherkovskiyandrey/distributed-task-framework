@@ -2,17 +2,19 @@ package com.distributed_task_framework.autoconfigure;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.context.annotation.Primary;
+import org.springframework.data.jdbc.core.JdbcAggregateTemplate;
 import org.springframework.data.jdbc.core.convert.DataAccessStrategy;
 import org.springframework.data.jdbc.core.convert.JdbcConverter;
 import org.springframework.data.jdbc.core.convert.JdbcCustomConversions;
 import org.springframework.data.jdbc.core.convert.RelationResolver;
+import org.springframework.data.jdbc.core.dialect.JdbcDialect;
 import org.springframework.data.jdbc.core.mapping.JdbcMappingContext;
 import org.springframework.data.jdbc.repository.config.AbstractJdbcConfiguration;
 import org.springframework.data.relational.RelationalManagedTypes;
-import org.springframework.data.relational.core.dialect.Dialect;
 import org.springframework.data.relational.core.mapping.NamingStrategy;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -55,7 +57,17 @@ public class PrimaryDataSourceConfiguration extends AbstractJdbcConfiguration {
     @Primary
     @Bean
     @Override
-    public Dialect jdbcDialect(NamedParameterJdbcOperations operations) {
+    public JdbcAggregateTemplate jdbcAggregateTemplate(ApplicationContext applicationContext,
+                                                       JdbcMappingContext jdbcMappingContext,
+                                                       JdbcConverter jdbcConverter,
+                                                       DataAccessStrategy dataAccessStrategy) {
+        return super.jdbcAggregateTemplate(applicationContext, jdbcMappingContext, jdbcConverter, dataAccessStrategy);
+    }
+
+    @Primary
+    @Bean
+    @Override
+    public JdbcDialect jdbcDialect(NamedParameterJdbcOperations operations) {
         return super.jdbcDialect(operations);
     }
 
@@ -75,7 +87,7 @@ public class PrimaryDataSourceConfiguration extends AbstractJdbcConfiguration {
                                        NamedParameterJdbcOperations operations,
                                        @Lazy RelationResolver relationResolver,
                                        JdbcCustomConversions conversions,
-                                       Dialect dialect) {
+                                       JdbcDialect dialect) {
         return super.jdbcConverter(mappingContext, operations, relationResolver, conversions, dialect);
     }
 
@@ -85,7 +97,7 @@ public class PrimaryDataSourceConfiguration extends AbstractJdbcConfiguration {
     public DataAccessStrategy dataAccessStrategyBean(NamedParameterJdbcOperations operations,
                                                      JdbcConverter jdbcConverter,
                                                      JdbcMappingContext context,
-                                                     Dialect dialect) {
+                                                     JdbcDialect dialect) {
         return super.dataAccessStrategyBean(operations, jdbcConverter, context, dialect);
     }
 }

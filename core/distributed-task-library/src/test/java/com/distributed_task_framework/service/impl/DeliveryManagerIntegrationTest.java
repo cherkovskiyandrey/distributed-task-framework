@@ -31,9 +31,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.io.ByteArrayInputStream;
@@ -63,7 +63,7 @@ class DeliveryManagerIntegrationTest extends BaseSpringIntegrationTest {
     private static final byte[] EMBEDDED_COMMAND = "very important command".getBytes(StandardCharsets.UTF_8);
     private static MockWebServer mockWebServer;
     //turn off workers
-    @MockBean
+    @MockitoBean
     WorkerManager workerManager;
     @Autowired
     CommandMapper commandMapper;

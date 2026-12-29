@@ -16,18 +16,17 @@ import com.distributed_task_framework.service.internal.TaskWorker;
 import com.distributed_task_framework.service.internal.WorkerManager;
 import com.distributed_task_framework.settings.TaskSettings;
 import com.distributed_task_framework.task.Task;
-import com.distributed_task_framework.utils.TaskGenerator;
 import com.distributed_task_framework.task.TestTaskModel;
 import com.distributed_task_framework.task.TestTaskModelSpec;
+import com.distributed_task_framework.utils.TaskGenerator;
 import lombok.AccessLevel;
 import lombok.SneakyThrows;
 import lombok.experimental.FieldDefaults;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Disabled;
 import org.mockito.ArgumentCaptor;
-import org.mockito.Captor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
@@ -44,10 +43,10 @@ public abstract class BaseLocalWorkerIntegrationTest extends BaseSpringIntegrati
     protected static final long CRON_NEXT_RETRY_AFTER_FAIL_SEC = 10L;
 
     //turn off taskRegistry
-    @MockBean
+    @MockitoBean
     TaskRegistryService taskRegistryService;
     //turn off workers
-    @MockBean
+    @MockitoBean
     WorkerManager workerManager;
     @Autowired
     TaskRepository taskRepository;
@@ -57,8 +56,6 @@ public abstract class BaseLocalWorkerIntegrationTest extends BaseSpringIntegrati
     TaskSerializer taskSerializer;
     @Autowired
     DistributedTaskService distributedTaskService;
-    @Captor
-    ArgumentCaptor<FailedExecutionContext<?>> failedArgumentCaptor;
 
     protected abstract TaskWorker getTaskWorker();
 
@@ -130,8 +127,8 @@ public abstract class BaseLocalWorkerIntegrationTest extends BaseSpringIntegrati
     @SneakyThrows
     protected void verifyFirstAttemptTaskOnFailure(Task<String> mockedTask, TaskEntity taskEntity) {
         TaskId taskId = taskMapper.map(taskEntity, commonSettings.getAppName());
-        //noinspection unchecked
-        verify(mockedTask).onFailureWithResult((FailedExecutionContext<String>) failedArgumentCaptor.capture());
+        ArgumentCaptor<FailedExecutionContext<String>> failedArgumentCaptor = makeFailedArgumentCaptor();
+        verify(mockedTask).onFailureWithResult(failedArgumentCaptor.capture());
 
         assertThat(failedArgumentCaptor.getValue())
             .matches(fCtx -> fCtx.getFailures() == 1, "failures")
@@ -158,8 +155,8 @@ public abstract class BaseLocalWorkerIntegrationTest extends BaseSpringIntegrati
     protected void verifyLastAttemptTaskOnFailure(Task<String> mockedTask, TaskEntity taskEntity) {
         TaskId taskId = taskMapper.map(taskEntity, commonSettings.getAppName());
 
-        //noinspection unchecked
-        verify(mockedTask).onFailureWithResult((FailedExecutionContext<String>) failedArgumentCaptor.capture());
+        ArgumentCaptor<FailedExecutionContext<String>> failedArgumentCaptor = makeFailedArgumentCaptor();
+        verify(mockedTask).onFailureWithResult(failedArgumentCaptor.capture());
 
         assertThat(failedArgumentCaptor.getValue())
             .matches(fCtx -> fCtx.getFailures() == 6, "failures")
@@ -179,8 +176,8 @@ public abstract class BaseLocalWorkerIntegrationTest extends BaseSpringIntegrati
 
     @SneakyThrows
     protected void verifyLastAttemptCronTaskOnFailure(Task<Void> mockedTask, TaskEntity taskEntity, int failNumber) {
-        //noinspection unchecked
-        verify(mockedTask).onFailureWithResult((FailedExecutionContext<Void>) failedArgumentCaptor.capture());
+        ArgumentCaptor<FailedExecutionContext<Void>> failedArgumentCaptor = makeFailedArgumentCaptor();
+        verify(mockedTask).onFailureWithResult(failedArgumentCaptor.capture());
 
         TaskId taskId = taskMapper.map(taskEntity, commonSettings.getAppName());
         assertThat(failedArgumentCaptor.getValue())
@@ -197,8 +194,8 @@ public abstract class BaseLocalWorkerIntegrationTest extends BaseSpringIntegrati
     protected void verifyFirstAttemptCronTaskOnFailure(Task<Void> mockedTask, TaskEntity taskEntity) {
         TaskId taskId = taskMapper.map(taskEntity, commonSettings.getAppName());
 
-        //noinspection unchecked
-        verify(mockedTask).onFailureWithResult((FailedExecutionContext<Void>) failedArgumentCaptor.capture());
+        ArgumentCaptor<FailedExecutionContext<Void>> failedArgumentCaptor = makeFailedArgumentCaptor();
+        verify(mockedTask).onFailureWithResult(failedArgumentCaptor.capture());
 
         assertThat(failedArgumentCaptor.getValue())
             .matches(fCtx -> fCtx.getFailures() == 1, "failures")
@@ -292,5 +289,10 @@ public abstract class BaseLocalWorkerIntegrationTest extends BaseSpringIntegrati
                 }
             })
             .isEqualTo(data);
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> ArgumentCaptor<FailedExecutionContext<T>> makeFailedArgumentCaptor() {
+        return ArgumentCaptor.forClass(FailedExecutionContext.class);
     }
 }

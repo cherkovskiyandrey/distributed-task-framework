@@ -18,8 +18,8 @@ import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.util.List;
 import java.util.Set;
@@ -48,7 +48,7 @@ class VirtualQueueStatServiceTest extends BaseMetricTest {
     private final UUID node4 = UUID.randomUUID();
     private final UUID node5 = UUID.randomUUID();
 
-    @MockBean
+    @MockitoBean
     PlannerState plannerState;
     @Autowired
     TaskPopulateAndVerify taskPopulateAndVerify;

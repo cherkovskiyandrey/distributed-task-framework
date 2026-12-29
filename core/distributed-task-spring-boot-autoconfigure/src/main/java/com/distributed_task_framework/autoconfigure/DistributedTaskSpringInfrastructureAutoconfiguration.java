@@ -8,14 +8,15 @@ import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration;
-import org.springframework.boot.autoconfigure.jdbc.JdbcTemplateAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.data.jdbc.core.JdbcAggregateOperations;
 import org.springframework.data.jdbc.core.convert.DataAccessStrategy;
 import org.springframework.data.jdbc.core.convert.JdbcConverter;
+import org.springframework.data.jdbc.core.dialect.JdbcDialect;
 import org.springframework.data.jdbc.core.mapping.JdbcMappingContext;
-import org.springframework.data.relational.core.dialect.Dialect;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
@@ -36,11 +37,12 @@ public class DistributedTaskSpringInfrastructureAutoconfiguration {
 
     /**
      * The idea of DtfJdbcInfrastructure to give an ability to application to
-     * override default DataSource, PlatformTransactionManager, NamedParameterJdbcOperations,
+     * override default DataSource, PlatformTransactionManager, NamedParameterJdbcOperations, JdbcAggregateOperations,
      * Dialect, DataAccessStrategy only for dtf if there are more than one of DataSources in application.
      *
      * @param platformTransactionManager
      * @param namedParameterJdbcOperations
+     * @param jdbcAggregateOperations
      * @param dialect
      * @param dataAccessStrategy
      * @param jdbcConverter
@@ -52,7 +54,8 @@ public class DistributedTaskSpringInfrastructureAutoconfiguration {
     public DtfJdbcInfrastructure dtfJdbcInfrastructure(
         PlatformTransactionManager platformTransactionManager,
         NamedParameterJdbcOperations namedParameterJdbcOperations,
-        Dialect dialect,
+        JdbcAggregateOperations jdbcAggregateOperations,
+        JdbcDialect dialect,
         DataAccessStrategy dataAccessStrategy,
         JdbcConverter jdbcConverter,
         JdbcMappingContext jdbcMappingContext
@@ -60,6 +63,7 @@ public class DistributedTaskSpringInfrastructureAutoconfiguration {
         return new DtfJdbcInfrastructure(
             platformTransactionManager,
             namedParameterJdbcOperations,
+            jdbcAggregateOperations,
             dialect,
             dataAccessStrategy,
             jdbcMappingContext,

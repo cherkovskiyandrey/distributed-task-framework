@@ -23,10 +23,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.time.Duration;
 import java.util.Collection;
@@ -47,16 +47,16 @@ import static org.mockito.Mockito.when;
 @ContextConfiguration(classes = MappersConfiguration.class)
 @FieldDefaults(level = AccessLevel.PRIVATE)
 class TaskConfigurationDiscoveryProcessorTest {
-    @SpyBean
+    @MockitoSpyBean
     DistributedTaskPropertiesMapper distributedTaskPropertiesMapper;
-    @SpyBean
+    @MockitoSpyBean
     DistributedTaskPropertiesMerger distributedTaskPropertiesMerger;
-    @MockBean
+    @MockitoBean
     DistributedTaskProperties properties;
-    @MockBean
+    @MockitoBean
     DistributedTaskService distributedTaskService;
     final Collection<Task<?>> tasks = Lists.newArrayList();
-    @MockBean
+    @MockitoBean
     RemoteTasks remoteTasks;
     TaskConfigurationDiscoveryProcessor taskConfigurationDiscoveryProcessor;
 

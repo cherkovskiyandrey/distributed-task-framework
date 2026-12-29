@@ -16,8 +16,8 @@ import lombok.experimental.FieldDefaults;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -39,14 +39,12 @@ import static com.distributed_task_framework.service.impl.ClusterProviderImpl.MI
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 @FieldDefaults(level = AccessLevel.PRIVATE)
 class ClusterProviderImplTest extends BaseSpringIntegrationTest {
     //turn off workers
-    @MockBean
+    @MockitoBean
     WorkerManager workerManager;
     @Autowired
     NodeStateRepository nodeStateRepository;
@@ -54,7 +52,7 @@ class ClusterProviderImplTest extends BaseSpringIntegrationTest {
     ClusterProviderImpl clusterProvider;
     @Autowired
     PlatformTransactionManager transactionManager;
-    @MockBean
+    @MockitoBean
     OperatingSystemMXBean operatingSystemMXBean;
 
     @Nested

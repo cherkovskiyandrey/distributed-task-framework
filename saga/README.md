@@ -647,7 +647,7 @@ public PaymentReceipt chargePayment(OrderCreated created, OrderRequest request) 
 There is no automatic version negotiation: the method reference passed to the builder decides which task is used.
 
 Because inputs and outputs are JSON, additive changes to them (new optional fields) are safe with the default
-tolerant `ObjectMapper`. Renaming or removing fields requires a new method version.
+tolerant `JsonMapper`. Renaming or removing fields requires a new method version.
 
 ### Execution guarantees, retries and limits per method
 

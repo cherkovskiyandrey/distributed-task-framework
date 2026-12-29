@@ -19,11 +19,11 @@ dependencies {
     api project(':distributed-task-library')
 
     api libs.spring.boot
+    api libs.spring.boot.liquibase
     api libs.spring.boot.autoconfigure
-    api libs.spring.data.jdbc
+    api libs.spring.boot.data.jdbc
     api libs.spring.boot.starter.validation
     api libs.spring.boot.starter.actuator
-    api libs.jackson.datatype.jdk8
     api libs.jackson.module.kotlin
     compileOnly libs.liquibase
 

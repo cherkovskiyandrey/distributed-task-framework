@@ -8,5 +8,4 @@ dependencies {
     api libs.spring.data.jdbc
     api libs.spring.boot.starter.validation
     api libs.spring.boot.starter.actuator
-    api libs.jackson.datatype.jsr310
 }

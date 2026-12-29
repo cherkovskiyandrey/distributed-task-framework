@@ -1,6 +1,6 @@
 package com.distributed_task_framework.service;
 
-import com.fasterxml.jackson.databind.JavaType;
+import tools.jackson.databind.JavaType;
 
 import java.io.IOException;
 
