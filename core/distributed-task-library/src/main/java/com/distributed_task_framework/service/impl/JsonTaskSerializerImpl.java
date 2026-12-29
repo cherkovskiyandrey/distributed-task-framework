@@ -4,6 +4,7 @@ import com.distributed_task_framework.service.TaskSerializer;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JavaType;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -16,12 +17,20 @@ public class JsonTaskSerializerImpl implements TaskSerializer {
 
     @Override
     public <T> T readValue(byte[] message, Class<T> cls) throws IOException {
-        return jsonMapper.readValue(message, cls);
+        try {
+            return jsonMapper.readValue(message, cls);
+        } catch (JacksonException ex) {
+             throw new IOException(ex);
+        }
     }
 
     @Override
     public <T> T readValue(byte[] message, JavaType type) throws IOException {
-        return jsonMapper.readValue(message, type);
+        try {
+            return jsonMapper.readValue(message, type);
+        } catch (JacksonException ex) {
+            throw new IOException(ex);
+        }
     }
 
     @Override
@@ -29,6 +38,10 @@ public class JsonTaskSerializerImpl implements TaskSerializer {
         if (dto == null) {
             return null;
         }
-        return jsonMapper.writeValueAsBytes(dto);
+        try {
+            return jsonMapper.writeValueAsBytes(dto);
+        } catch (JacksonException ex) {
+            throw new IOException(ex);
+        }
     }
 }
