@@ -163,7 +163,7 @@ tests/        performance test library and application          -> tests/README.
 | Requirement | Value |
 |---|---|
 | Java | 17+ |
-| Spring Boot | 3.3.x |
+| Spring Boot | 4.2.x |
 | Database | PostgreSQL |
 
 | Version | Notes |
