@@ -82,12 +82,6 @@ import com.distributed_task_framework.utils.DistributedTaskCacheManager;
 import com.distributed_task_framework.utils.DistributedTaskLifecycleSpringConfiguration;
 import com.distributed_task_framework.utils.DtfJdbcInfrastructure;
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import com.fasterxml.jackson.module.kotlin.KotlinModule;
 import com.sun.management.OperatingSystemMXBean;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
@@ -112,6 +106,12 @@ import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.type.AnnotatedTypeMetadata;
 import org.springframework.data.jdbc.repository.config.EnableJdbcRepositories;
 import org.springframework.data.relational.core.mapping.event.BeforeConvertCallback;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.cfg.EnumFeature;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.module.kotlin.KotlinModule;
 
 import java.lang.management.ManagementFactory;
 import java.time.Clock;
@@ -344,26 +344,24 @@ public class DistributedTaskAutoConfiguration {
     }
 
 
-    private ObjectMapper createObjectMapper() {
-        var objectMapper = new ObjectMapper();
-        objectMapper.setSerializationInclusion(JsonInclude.Include.NON_NULL);
-        //in order to easily add new properties to the task message and be tolerant during rolling out
-        objectMapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-        objectMapper.configure(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL, true);
-        objectMapper.configure(SerializationFeature.FAIL_ON_SELF_REFERENCES, false);
-        objectMapper.configure(SerializationFeature.WRITE_SELF_REFERENCES_AS_NULL, true);
-        objectMapper.configure(SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS, false);
-        objectMapper.registerModule(new JavaTimeModule());
-        objectMapper.findAndRegisterModules();
-        objectMapper.registerModule(new Jdk8Module());
-        objectMapper.registerModule(new KotlinModule.Builder().build());
-        return objectMapper;
+    private JsonMapper createJsonMapper() {
+        return JsonMapper.builder()
+            .changeDefaultPropertyInclusion(it -> it.withContentInclusion(JsonInclude.Include.NON_NULL))
+            //in order to easily add new properties to the task message and be tolerant during rolling out
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+            .configure(EnumFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL, true)
+            .configure(SerializationFeature.FAIL_ON_SELF_REFERENCES, false)
+            .configure(SerializationFeature.WRITE_SELF_REFERENCES_AS_NULL, true)
+            .configure(DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS, false)
+            .findAndAddModules()
+            .addModule(new KotlinModule.Builder().build())
+            .build();
     }
 
     @Bean
     @ConditionalOnMissingBean
     public TaskSerializer taskSerializer() {
-        return new JsonTaskSerializerImpl(createObjectMapper());
+        return new JsonTaskSerializerImpl(createJsonMapper());
     }
 
     @Bean

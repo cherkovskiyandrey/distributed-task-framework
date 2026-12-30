@@ -40,6 +40,7 @@ public class DtfJdbcRepositoryFactoryBean<T extends Repository<S, ID>, S, ID ext
         setConverter(infrastructure.getConverter());
         setDialect(infrastructure.getDialect());
         setJdbcOperations(infrastructure.getNamedParameterJdbcOperations());
+        setJdbcAggregateOperations(infrastructure.getJdbcAggregateOperations());
         super.afterPropertiesSet();
     }
 

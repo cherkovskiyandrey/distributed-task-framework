@@ -20,12 +20,12 @@ import com.distributed_task_framework.saga.utils.SagaSchemaArguments;
 import com.distributed_task_framework.service.DistributedTaskService;
 import com.distributed_task_framework.service.TaskSerializer;
 import com.distributed_task_framework.task.StatefulTask;
-import com.fasterxml.jackson.databind.JavaType;
-import com.fasterxml.jackson.databind.type.TypeFactory;
 import lombok.AccessLevel;
 import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.exception.ExceptionUtils;
+import tools.jackson.databind.JavaType;
+import tools.jackson.databind.type.TypeFactory;
 
 import java.io.IOException;
 import java.lang.reflect.Method;
@@ -222,7 +222,7 @@ public class SagaTask extends BaseSagaTask implements StatefulTask<SagaPipeline,
     }
 
     private SerializedException toSerializedException(Throwable exception) throws IOException {
-        JavaType exceptionType = TypeFactory.defaultInstance().constructType(exception.getClass());
+        JavaType exceptionType = TypeFactory.createDefaultInstance().constructType(exception.getClass());
 
         //reset stack trace
         exception.setStackTrace(new StackTraceElement[0]);

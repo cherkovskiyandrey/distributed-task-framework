@@ -150,7 +150,7 @@ exists as an experimental, outbox-based feature (see [Remote tasks](#remote-task
 | Requirement | Value |
 |---|---|
 | Java | 17+ |
-| Spring Boot | 3.3.x (the library is built against 3.3.5) |
+| Spring Boot | 4.2.x (the library is built against 4.2.1) |
 | Database | PostgreSQL (the SQL and the `_____dtf_virtual_queue_type` enum are PostgreSQL specific) |
 | Data access | Spring Data JDBC (brought by the starter) |
 | Migrations | Liquibase is recommended; raw SQL is provided for any other tool |
@@ -1409,7 +1409,7 @@ planners), `worker-mng-*`, `worker-*`, `tsk-completion`, `vq-stat`.
 Task code (`Task`, `TaskDef`, `ExecutionContext`, scheduling) compiles unchanged except for the points below.
 Full list of changes: [release notes](https://github.com/cherkovskiyandrey/distributed-task-framework/releases).
 
-**1. Platform.** Spring Boot 3.3.x (built against 3.3.5) and Java 17. 1.x was built against Spring Boot 3.1.
+**1. Platform.** Spring Boot 4.2.x (built against 4.2.1) and Java 17. 1.x was built against Spring Boot 3.1.
 
 **2. Dependencies.** Artifact ids and the group `io.github.cherkovskiyandrey` are unchanged; bump the version.
 New optional artifacts: `distributed-task-base-saga-spring-boot-starter` (sagas),

@@ -22,8 +22,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.util.List;
@@ -37,7 +37,7 @@ import java.util.concurrent.TimeUnit;
 @FieldDefaults(level = AccessLevel.PRIVATE)
 class JoinTaskPlannerImplIntegrationTest extends BaseSpringIntegrationTest {
     //turn off workers
-    @MockBean
+    @MockitoBean
     WorkerManager workerManager;
     @Autowired
     PlannerRepository plannerRepository;

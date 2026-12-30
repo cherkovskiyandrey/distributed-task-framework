@@ -1,19 +1,19 @@
 package com.distributed_task_framework.service.impl;
 
-import com.distributed_task_framework.model.TaskDef;
 import com.distributed_task_framework.BaseSpringIntegrationTest;
+import com.distributed_task_framework.model.TaskDef;
 import com.distributed_task_framework.persistence.entity.NodeStateEntity;
 import com.distributed_task_framework.persistence.entity.RegisteredTaskEntity;
-import com.distributed_task_framework.task.Task;
 import com.distributed_task_framework.service.internal.WorkerManager;
+import com.distributed_task_framework.task.Task;
 import com.distributed_task_framework.utils.TaskGenerator;
 import lombok.AccessLevel;
 import lombok.experimental.FieldDefaults;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @FieldDefaults(level = AccessLevel.PRIVATE)
 class TaskRegistryServiceIntegrationTest extends BaseSpringIntegrationTest {
     //turn off workers
-    @MockBean
+    @MockitoBean
     WorkerManager workerManager;
     @Autowired
     TaskRegistryServiceImpl taskRegistryService;

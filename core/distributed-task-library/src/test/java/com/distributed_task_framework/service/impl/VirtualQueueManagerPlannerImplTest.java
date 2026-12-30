@@ -1,17 +1,17 @@
 package com.distributed_task_framework.service.impl;
 
 
-import com.distributed_task_framework.model.Capabilities;
 import com.distributed_task_framework.BaseSpringIntegrationTest;
 import com.distributed_task_framework.TaskPopulateAndVerify;
+import com.distributed_task_framework.model.Capabilities;
 import com.distributed_task_framework.persistence.entity.TaskEntity;
 import com.distributed_task_framework.persistence.entity.VirtualQueue;
 import com.distributed_task_framework.persistence.repository.TaskExtendedRepository;
-import com.distributed_task_framework.service.internal.PlannerStateRegistry;
-import com.distributed_task_framework.utils.ExecutorUtils;
 import com.distributed_task_framework.service.internal.DistributedTaskMetricHelper;
 import com.distributed_task_framework.service.internal.PartitionTracker;
+import com.distributed_task_framework.service.internal.PlannerStateRegistry;
 import com.distributed_task_framework.service.internal.WorkerManager;
+import com.distributed_task_framework.utils.ExecutorUtils;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Range;
@@ -25,8 +25,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.util.List;
@@ -44,7 +44,7 @@ import static org.mockito.Mockito.eq;
 @FieldDefaults(level = AccessLevel.PRIVATE)
 class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
     //turn off workers
-    @MockBean
+    @MockitoBean
     WorkerManager workerManager;
     @Autowired
     @Qualifier("taskExtendedRepositoryImpl")
@@ -53,7 +53,7 @@ class VirtualQueueManagerPlannerImplTest extends BaseSpringIntegrationTest {
     PlatformTransactionManager transactionManager;
     @Autowired
     PartitionTracker partitionTracker;
-    @MockBean
+    @MockitoBean
     VirtualQueueStatService virtualQueueStatService;
     @Autowired
     DistributedTaskMetricHelper distributedTaskMetricHelper;

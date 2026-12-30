@@ -1,5 +1,7 @@
 package com.distributed_task_framework.perf_test.model;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.google.common.collect.ImmutableList;
 import lombok.Value;
 
@@ -16,7 +18,8 @@ public class Hierarchy {
         this.hierarchy = ImmutableList.of();
     }
 
-    private Hierarchy(List<String> hierarchy) {
+    @JsonCreator(mode = JsonCreator.Mode.PROPERTIES)
+    private Hierarchy(@JsonProperty("hierarchy") List<String> hierarchy) {
         this.hierarchy = hierarchy;
     }
 

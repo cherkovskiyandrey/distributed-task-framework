@@ -1,12 +1,11 @@
 package com.distributed_task_framework.service.impl;
 
+import com.distributed_task_framework.BaseSpringIntegrationTest;
 import com.distributed_task_framework.mapper.TaskMapper;
 import com.distributed_task_framework.model.RegisteredTask;
-import com.distributed_task_framework.BaseSpringIntegrationTest;
 import com.distributed_task_framework.persistence.entity.TaskEntity;
 import com.distributed_task_framework.persistence.entity.VirtualQueue;
 import com.distributed_task_framework.persistence.repository.TaskRepository;
-import com.distributed_task_framework.utils.ExecutorUtils;
 import com.distributed_task_framework.service.internal.DistributedTaskMetricHelper;
 import com.distributed_task_framework.service.internal.TaskRegistryService;
 import com.distributed_task_framework.service.internal.TaskWorker;
@@ -15,6 +14,7 @@ import com.distributed_task_framework.service.internal.WorkerManager;
 import com.distributed_task_framework.settings.TaskSettings;
 import com.distributed_task_framework.task.Task;
 import com.distributed_task_framework.task.TaskWorkerGenerator;
+import com.distributed_task_framework.utils.ExecutorUtils;
 import com.google.common.collect.Sets;
 import lombok.AccessLevel;
 import lombok.SneakyThrows;
@@ -26,7 +26,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -63,11 +63,11 @@ class WorkerManagerImplIntegrationTest extends BaseSpringIntegrationTest {
     private static final Duration TASK_TIMEOUT = Duration.ofSeconds(10);
 
     //turn off real workerManager
-    @MockBean
+    @MockitoBean
     WorkerManager workerManagerReal;
-    @MockBean
+    @MockitoBean
     TaskWorkerFactory taskWorkerFactory;
-    @MockBean
+    @MockitoBean
     TaskRegistryService taskRegistryService;
     @Autowired
     TaskRepository taskRepository;

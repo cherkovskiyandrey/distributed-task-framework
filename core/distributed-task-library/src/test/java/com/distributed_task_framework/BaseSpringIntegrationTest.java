@@ -34,13 +34,13 @@ import com.distributed_task_framework.settings.CommonSettings;
 import com.distributed_task_framework.settings.TaskSettings;
 import com.distributed_task_framework.task.ExtendedTaskGenerator;
 import com.distributed_task_framework.task.Task;
-import com.distributed_task_framework.utils.MetricTestHelper;
-import com.distributed_task_framework.utils.TaskGenerator;
 import com.distributed_task_framework.task.TestTaskModel;
 import com.distributed_task_framework.task.TestTaskModelSpec;
 import com.distributed_task_framework.utils.DistributedTaskCache;
 import com.distributed_task_framework.utils.DistributedTaskCacheManager;
+import com.distributed_task_framework.utils.MetricTestHelper;
 import com.distributed_task_framework.utils.Postgresql16Initializer;
+import com.distributed_task_framework.utils.TaskGenerator;
 import com.distributed_task_framework.utils.TestClock;
 import com.google.common.collect.Lists;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -51,15 +51,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.util.Pair;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.testcontainers.shaded.com.google.common.collect.ImmutableList;
 
 import java.time.Clock;
@@ -118,9 +118,9 @@ public abstract class BaseSpringIntegrationTest {
     DlcRepository dlcRepository;
     @Autowired
     TaskSettings defaultTaskSettings;
-    @SpyBean
+    @MockitoSpyBean
     TaskRegistryService taskRegistryService;
-    @SpyBean
+    @MockitoSpyBean
     ClusterProvider clusterProvider;
     @Autowired
     TaskLinkRepository taskLinkRepository;
@@ -138,7 +138,7 @@ public abstract class BaseSpringIntegrationTest {
     IdVersionMapper idVersionMapper;
     @Autowired
     PartitionMapper partitionMapper;
-    @SpyBean
+    @MockitoSpyBean
     WorkerContextManager workerContextManager;
     @Autowired
     DistributedTaskCacheManager distributedTaskCacheManager;
@@ -146,7 +146,7 @@ public abstract class BaseSpringIntegrationTest {
     ExtendedTaskGenerator extendedTaskGenerator;
     @Autowired
     TestBusinessObjectRepository testBusinessObjectRepository;
-    @SpyBean
+    @MockitoSpyBean
     InternalTaskCommandService internalTaskCommandService;
 
     @BeforeEach

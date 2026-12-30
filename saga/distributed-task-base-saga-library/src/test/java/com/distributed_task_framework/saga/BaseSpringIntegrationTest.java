@@ -28,13 +28,13 @@ import org.junit.jupiter.api.Disabled;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -101,7 +101,7 @@ public abstract class BaseSpringIntegrationTest {
     DistributedTaskMetricHelper distributedTaskMetricHelper;
     @Autowired
     MeterRegistry meterRegistry;
-    @SpyBean
+    @MockitoSpyBean
     PlannerState plannerState;
 
     @SneakyThrows

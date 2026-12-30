@@ -1,27 +1,36 @@
 package com.distributed_task_framework.service.impl;
 
 import com.distributed_task_framework.service.TaskSerializer;
-import com.fasterxml.jackson.databind.JavaType;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JavaType;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 @RequiredArgsConstructor
 public class JsonTaskSerializerImpl implements TaskSerializer {
-    ObjectMapper objectMapper;
+    JsonMapper jsonMapper;
 
     @Override
     public <T> T readValue(byte[] message, Class<T> cls) throws IOException {
-        return objectMapper.readValue(message, cls);
+        try {
+            return jsonMapper.readValue(message, cls);
+        } catch (JacksonException ex) {
+             throw new IOException(ex);
+        }
     }
 
     @Override
     public <T> T readValue(byte[] message, JavaType type) throws IOException {
-        return objectMapper.readValue(message, type);
+        try {
+            return jsonMapper.readValue(message, type);
+        } catch (JacksonException ex) {
+            throw new IOException(ex);
+        }
     }
 
     @Override
@@ -29,6 +38,10 @@ public class JsonTaskSerializerImpl implements TaskSerializer {
         if (dto == null) {
             return null;
         }
-        return objectMapper.writeValueAsBytes(dto);
+        try {
+            return jsonMapper.writeValueAsBytes(dto);
+        } catch (JacksonException ex) {
+            throw new IOException(ex);
+        }
     }
 }

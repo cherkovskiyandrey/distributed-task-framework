@@ -19,6 +19,7 @@ dependencies {
     testImplementation libs.spring.boot.starter
     testImplementation libs.postgresql
     testImplementation libs.spring.boot.starter.data.jdbc
+    testImplementation libs.spring.boot.starter.data.jdbc.test
     testImplementation(libs.spring.boot.starter.test) {
         exclude group: 'org.junit.vintage', module: 'junit-vintage-engine'
     }

@@ -3,16 +3,18 @@ package com.distributed_task_framework.autoconfigure;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.data.jdbc.core.JdbcAggregateTemplate;
 import org.springframework.data.jdbc.core.convert.DataAccessStrategy;
 import org.springframework.data.jdbc.core.convert.JdbcConverter;
 import org.springframework.data.jdbc.core.convert.JdbcCustomConversions;
 import org.springframework.data.jdbc.core.convert.RelationResolver;
+import org.springframework.data.jdbc.core.dialect.JdbcDialect;
 import org.springframework.data.jdbc.core.mapping.JdbcMappingContext;
 import org.springframework.data.jdbc.repository.config.AbstractJdbcConfiguration;
 import org.springframework.data.relational.RelationalManagedTypes;
-import org.springframework.data.relational.core.dialect.Dialect;
 import org.springframework.data.relational.core.mapping.NamingStrategy;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -52,10 +54,25 @@ public class SecondaryDataSourceConfiguration extends AbstractJdbcConfiguration 
         return new NamedParameterJdbcTemplate(secondaryDataSource);
     }
 
+    @Bean("secondaryJdbcAggregateOperations")
+    @Qualifier
+    @Override
+    public JdbcAggregateTemplate jdbcAggregateTemplate(ApplicationContext applicationContext,
+                                                       @Qualifier JdbcMappingContext secondaryJdbcMappingContext,
+                                                       @Qualifier JdbcConverter secondaryJdbcConverter,
+                                                       @Qualifier DataAccessStrategy secondaryDataAccessStrategyBean) {
+        return super.jdbcAggregateTemplate(
+            applicationContext,
+            secondaryJdbcMappingContext,
+            secondaryJdbcConverter,
+            secondaryDataAccessStrategyBean
+        );
+    }
+
     @Bean("secondaryJdbcDialect")
     @Qualifier
     @Override
-    public Dialect jdbcDialect(@Qualifier NamedParameterJdbcOperations secondaryNamedParameterJdbcOperations) {
+    public JdbcDialect jdbcDialect(@Qualifier NamedParameterJdbcOperations secondaryNamedParameterJdbcOperations) {
         return super.jdbcDialect(secondaryNamedParameterJdbcOperations);
     }
 
@@ -75,7 +92,7 @@ public class SecondaryDataSourceConfiguration extends AbstractJdbcConfiguration 
                                        @Qualifier NamedParameterJdbcOperations secondaryNamedParameterJdbcOperations,
                                        @Lazy RelationResolver relationResolver,
                                        JdbcCustomConversions conversions,
-                                       @Qualifier Dialect secondaryJdbcDialect) {
+                                       @Qualifier JdbcDialect secondaryJdbcDialect) {
         return super.jdbcConverter(
             secondaryJdbcMappingContext,
             secondaryNamedParameterJdbcOperations,
@@ -91,7 +108,7 @@ public class SecondaryDataSourceConfiguration extends AbstractJdbcConfiguration 
     public DataAccessStrategy dataAccessStrategyBean(@Qualifier NamedParameterJdbcOperations secondaryNamedParameterJdbcOperations,
                                                      @Qualifier JdbcConverter secondaryJdbcConverter,
                                                      @Qualifier JdbcMappingContext secondaryJdbcMappingContext,
-                                                     @Qualifier Dialect secondaryJdbcDialect) {
+                                                     @Qualifier JdbcDialect secondaryJdbcDialect) {
         return super.dataAccessStrategyBean(
             secondaryNamedParameterJdbcOperations,
             secondaryJdbcConverter,
